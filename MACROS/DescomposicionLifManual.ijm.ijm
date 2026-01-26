@@ -110,11 +110,10 @@ for (i = 0; i < lengthOf(list); i++) {
             	resto = replace(parts[2], subparts2[0], "");
 
             	// BG usa todo el nombre original (menos el prefijo)
-            	outputName = subparts[0] + resto + "_"+ canalNum[c] + ".tif";
+            	outputName = subparts[0] + resto + "_" + formatted + "_" + canalNum[c] + ".tif";
             	}
             	else {// single cell
-					outputName = subparts[0] + "_BG_" 
-					+ canalNum[c] + ".tif";
+					outputName = subparts[0] + "_BG_" + formatted + "_" + canalNum[c] + ".tif";
             	}
 
            } 

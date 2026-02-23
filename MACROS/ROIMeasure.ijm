@@ -21,6 +21,11 @@ else if (endsWith(roiPath, ".zip")) {
     exit("Archivo ROI no válido.");
 }
 
+// Extraer nombre del ROI sin extensión
+lastSlash = lastIndexOf(roiPath, File.separator);
+roiFileName = substring(roiPath, lastSlash + 1);  // Nombre con extensión
+roiFileName = replace(roiFileName, "\\..*", "");   // Quitar extensión
+
 // Pide el folder de las imágenes
 folder = getDirectory("Selecciona el folder con imágenes");
 if (folder=="") exit("No se seleccionó folder");
@@ -55,8 +60,9 @@ for (i = 0; i < list.length; i++) {
     }
 }
 
-// Guardar resultados
-saveAs("Results", folder + "Resultados_medidas.csv");
+// Guardar resultados con nombre del ROI
+csvPath = folder + roiFileName + "_medidas.csv";
+saveAs("Results", csvPath);
 
 print("Proceso completado. Resultados guardados en:");
-print(folder + "Resultados_medidas.csv");
+print(csvPath);

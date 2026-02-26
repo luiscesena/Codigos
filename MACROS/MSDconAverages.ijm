@@ -1,22 +1,18 @@
-// Macro ImageJ/Fiji - Lógica Original con Nombres de Archivo Originales
 run("Close All");
 run("Collect Garbage");
 
-// === 1. Configuración ===
-inputDir = getDirectory("Selecciona la carpeta con las imágenes (.tif)");
-if (inputDir == "") exit("No se seleccionó carpeta.");
+// === 1. Configuración de Carpetas ===
+inputDir = getDirectory("Selecciona la carpeta con las imágenes");
+if (inputDir == "") exit();
 
-n = getNumber("Introduce el valor máximo de salto (n):", 1);
-if (isNaN(n) || n < 0) exit("Valor de n inválido.");
-
-// Carpeta de organización central (Nombre cambiado a "Averages")
+n = getNumber("Salto máximo (n):", 1);
 averagesDir = inputDir + "Averages" + File.separator;
 if (!File.exists(averagesDir)) File.makeDirectory(averagesDir);
 
-// === 2. Obtener lista y extraer cellN y frame (Lógica Iterativa) ===
+// === 2. Lectura Inteligente de Archivos ===
 list = getFileList(inputDir);
-fileNames  = newArray(list.length);
-fileCells  = newArray(list.length);
+fileNames = newArray(list.length); 
+fileCells = newArray(list.length); 
 fileFrames = newArray(list.length);
 validCount = 0;
 
@@ -24,42 +20,39 @@ for (i = 0; i < list.length; i++) {
     name = list[i];
     if (!(endsWith(name, ".tif") || endsWith(name, ".tiff"))) continue;
 
-    tokens = split(name, "_");
+    tokens = split(name, "_.");
     cell = -1;
     frame = -1;
 
-    for (t = 0; t < lengthOf(tokens); t++) {
-        if (startsWith(tokens[t], "cell")) {
-            cell = parseInt(replace(tokens[t], "cell", ""));
-            if (t+1 < lengthOf(tokens)) {
-                tmpFrame = replace(replace(tokens[t+1], ".tif", ""), ".tiff", "");
-                frame = parseInt(tmpFrame);
-            }
-            break; 
+    for (t = 0; t < tokens.length; t++) {
+        tokenLower = toLowerCase(tokens[t]);
+        // Ignora "cells" y busca el que contiene "cell" + número (ej. cell12)
+        if (indexOf(tokenLower, "cell") != -1 && tokenLower != "cells") {
+            numPart = replace(tokenLower, "cell", "");
+            cell = parseInt(numPart);
         }
     }
 
-    if (cell != -1 && frame != -1) {
-        fileNames[validCount]  = name;
-        fileCells[validCount]  = cell;
+    // El frame es el último bloque numérico antes de la extensión
+    for (t = tokens.length - 1; t >= 0; t--) {
+        val = parseInt(tokens[t]);
+        if (!isNaN(val) && frame == -1) {
+            frame = val;
+            break;
+        }
+    }
+
+    if (cell != -1 && !isNaN(frame)) {
+        fileNames[validCount] = name;
+        fileCells[validCount] = cell;
         fileFrames[validCount] = frame;
         validCount++;
     }
 }
 
-if (validCount == 0) exit("No se encontraron archivos con el formato esperado.");
+if (validCount == 0) exit("No se detectaron archivos válidos. Revisa el formato.");
 
-// === 3. Identificación de Células y Quicksort ===
-uniqueCells = newArray();
-for (i = 0; i < validCount; i++) {
-    key = "" + fileCells[i];
-    found = 0;
-    for (j = 0; j < lengthOf(uniqueCells); j++) {
-        if (uniqueCells[j] == key) { found = 1; break; }
-    }
-    if (found == 0) uniqueCells = Array.concat(uniqueCells, key);
-}
-
+// === [Funciones de Ordenación QuickSort] ===
 function swap(arr, a, b) { tmp = arr[a]; arr[a] = arr[b]; arr[b] = tmp; }
 function partition(arr, left, right) {
     pivot = fileFrames[arr[Math.floor((left+right)/2)]];
@@ -78,7 +71,17 @@ function quicksort(arr, left, right) {
     if (index < right) quicksort(arr, index, right);
 }
 
-// === 4. Procesamiento ===
+// === 3. Procesamiento Masivo ===
+uniqueCells = newArray();
+for (i = 0; i < validCount; i++) {
+    key = "" + fileCells[i];
+    found = 0;
+    for (m = 0; m < lengthOf(uniqueCells); m++) {
+        if (uniqueCells[m] == key) { found = 1; break; }
+    }
+    if (found == 0) uniqueCells = Array.concat(uniqueCells, key);
+}
+
 for (u = 0; u < lengthOf(uniqueCells); u++) {
     cellNum = parseInt(uniqueCells[u]);
     indices = newArray();
@@ -88,47 +91,34 @@ for (u = 0; u < lengthOf(uniqueCells); u++) {
     
     if (lengthOf(indices) > 1) quicksort(indices, 0, lengthOf(indices)-1);
 
-    print("=== Procesando célula " + cellNum + " ===");
-
     for (j = 1; j <= n; j++) {
         outDir = inputDir + "j" + j + File.separator;
         if (!File.exists(outDir)) File.makeDirectory(outDir);
-        diffList = newArray();
+        
+        print("Procesando Célula " + cellNum + " con salto j=" + j);
 
         for (f = 0; f < lengthOf(indices)-j; f++) {
-            idxA = indices[f];
-            idxB = indices[f+j];
-
-            open(inputDir + fileNames[idxA]); rename("winA");
-            open(inputDir + fileNames[idxB]); rename("winB");
-
-            imageCalculator("Subtract create 32-bit", "winA", "winB");
-            rename("diffWin");
+            open(inputDir + fileNames[indices[f]]); rename("A");
+            open(inputDir + fileNames[indices[f+j]]); rename("B");
+            
+            imageCalculator("Subtract create 32-bit", "A", "B");
             run("Square");
-
-            outName = "cell" + cellNum + "_frame" + fileFrames[idxA] + "_vs_" + fileFrames[idxB] + ".tif";
+            
+            outName = "cell" + cellNum + "_frame" + fileFrames[indices[f]] + "_vs_" + fileFrames[indices[f+j]] + ".tif";
             saveAs("Tiff", outDir + outName);
-            diffList = Array.concat(diffList, outDir + outName);
+            
+            close(); close("A"); close("B");
 
-            close(); close("winA"); close("winB");
+            // Limpieza de memoria cada 100 fotos para evitar bloqueos
+            if (f % 100 == 0) run("Collect Garbage");
         }
 
-        // --- Generar Promedio DIRECTAMENTE en la carpeta Averages ---
-        if (lengthOf(diffList) > 0) {
-            run("Image Sequence...", "open=[" + outDir + "] file=cell" + cellNum + " sort");
-            run("Z Project...", "projection=[Average Intensity]");
-            
-            // Nombre de archivo promedio original
-            avgOutName = "cell" + cellNum + "_DiffSquared_Average_j" + j + ".tif";
-            
-            // Guardar directamente en Averages
-            saveAs("Tiff", averagesDir + avgOutName);
-            
-            close(); // cierra proyección
-            close(); // cierra stack (secuencia)
-            run("Collect Garbage");
-        }
+        // Generar Promedio de la célula para este j
+        run("Image Sequence...", "open=[" + outDir + "] file=cell" + cellNum + " sort");
+        run("Z Project...", "projection=[Average Intensity]");
+        avgOutName = "cell" + cellNum + "_DiffSquared_Average_j" + j + ".tif";
+        saveAs("Tiff", averagesDir + avgOutName);
+        close(); close(); 
     }
 }
-
-print("=== Macro completado. Resultados promediados en la carpeta /Averages ===");
+print("=== PROCESO FINALIZADO CON ÉXITO ===");

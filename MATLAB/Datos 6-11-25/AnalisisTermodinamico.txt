@@ -1,0 +1,174 @@
+function AnalisisTermodinamico(data)
+% ANALISIS_TERM_AUTO: Análisis termodinámico para TODAS condiciones detectadas automáticamente.
+% Detecta fieldnames(data.Anisotropy). Figuras: U(x), PDFs, Barreras, Fano, EPR, Moments + Stats.
+% Robusto: maneja std=0, NaN/inf, n_cells variable. R2025b+.
+
+if ~isfield(data, 'Anisotropy'), error('Requiere data.Anisotropy'); end
+
+%% Configuración
+T = 310; kB = 1.38e-23; Dscale = 1e-12;
+cfg.conditionColors = [0 0 1; 1 0 0; 0 0.7 0.7; 0.5 0 0.5; 1 0.5 0];  % FIXED, LIVE, FCCP,...
+
+%% Extraer means automáticamente (igual histogramas)
+conditions = fieldnames(data.Anisotropy);
+fprintf('Condiciones detectadas: %s\n', strjoin(conditions, ', '));
+means_complete = struct(); means_cells = struct();
+for ci = 1:numel(conditions)
+    cond = conditions{ci};
+    if ~isfield(data.Anisotropy.(cond), 'valores'), continue; end
+    cells = fieldnames(data.Anisotropy.(cond).valores);
+    cond_means = []; cond_cellmeans = [];
+    for i = 1:numel(cells)
+        Tbl = data.Anisotropy.(cond).valores.(cells{i});
+        if ~ismember('Mean', Tbl.Properties.VariableNames), continue; end
+        vals = Tbl.Mean; if iscell(vals), vals = cell2mat(vals); end
+        vals = vals(~isnan(vals));
+        if ~isempty(vals)
+            cond_means = [cond_means; vals];
+            cond_cellmeans(end+1) = mean(vals);
+        end
+    end
+    if ~isempty(cond_means)
+        means_complete.(cond) = cond_means;
+        means_cells.(cond) = cond_cellmeans;
+    end
+end
+cond_list = fieldnames(means_complete); n_conds = numel(cond_list);
+if n_conds < 2, error('Se necesitan ≥2 condiciones'); end
+
+fprintf('Procesando %d condiciones...\n', n_conds);
+
+%% Edges robustos
+all_means = []; for ci=1:n_conds, all_means = [all_means; means_complete.(cond_list{ci})]; end
+range_all = range(all_means); min_range = 0.02; if range_all < min_range, range_all = min_range; end
+edges = linspace(min(all_means)-range_all*0.1, max(all_means)+range_all*0.1, 100);
+xmid = (edges(1:end-1) + edges(2:end))/2;
+
+%% Cálculos termodinámicos (robustos)
+deltaU = zeros(n_conds,1); fano = zeros(n_conds,1); epr = zeros(n_conds,1); moments = zeros(n_conds,3);
+U = struct(); Pss = struct();
+for ci = 1:n_conds
+    cond = cond_list{ci}; data_cond = means_complete.(cond);
+    fprintf('  %s: n=%d, μ=%.4f, σ=%.4f\n', cond, length(data_cond), mean(data_cond), std(data_cond));
+    
+    % Pss y U
+    Pss.(cond) = histcounts(data_cond, edges, 'Normalization', 'pdf');
+    Pss.(cond) = max(Pss.(cond), 1e-8);
+    U.(cond) = -log(Pss.(cond));
+    U.(cond) = min(U.(cond), 20);  % Clip inf
+    
+    deltaU(ci) = max(U.(cond)) - min(U.(cond));
+    
+    % Fano
+    varm = var(data_cond); mu = mean(data_cond);
+    fano(ci) = varm / mu;
+    
+    % EPR (fallback std=0/skew=0)
+    stdv = std(data_cond); skew = skewness(data_cond);
+    if stdv < 1e-8, stdv = 1e-8; end
+    if abs(skew) < 1e-8, skew = 1e-8; end
+    epr_raw = varm / Dscale;
+    epr(ci) = epr_raw / (stdv * abs(skew)^2 * kB * T);
+    epr(ci) = min(epr(ci), 1e12);
+    
+    moments(ci,:) = [varm, skew, kurtosis(data_cond)];
+end
+
+%% FIGURAS
+% 1. U(x) Landscape
+figure('Name','1. U(x) Landscape'); hold on; leg_h = [];
+for ci=1:n_conds
+    cond = cond_list{ci}; color = cfg.conditionColors(min(ci,end),:);
+    h = plot(xmid, U.(cond), '-', 'LineWidth',3, 'Color',color, 'DisplayName',cond);
+    leg_h(end+1) = h;
+end
+legend(leg_h, 'Location','best'); xlabel('Anisotropy'); ylabel('U(x)/kT');
+title('Nonequilibrium Potential Landscape'); grid on; hold off;
+
+% 2. PDFs
+figure('Name','2. Steady-State PDFs'); hold on;
+for ci=1:n_conds
+    cond = cond_list{ci}; color = cfg.conditionColors(min(ci,end),:);
+    histogram(means_complete.(cond), edges, 'Normalization','pdf', 'FaceColor',color, ...
+              'FaceAlpha',0.7, 'EdgeColor','none', 'DisplayName',cond);
+end
+legend('Location','best'); xlabel('Anisotropy'); ylabel('P_{ss}(x)'); 
+title('Steady-State Probability Distributions'); grid on; hold off;
+
+% 3. Barreras
+figure('Name','3. Stability Barriers'); bar(deltaU, 0.8, 'FaceColor','flat');
+for ci=1:n_conds
+    bar(ci, deltaU(ci), 0.8, 'FaceColor', cfg.conditionColors(min(ci,end),:));
+end
+set(gca,'XTickLabel',cond_list); ylabel('\Delta U / kT'); title('Global Stability Barriers');
+for ci=1:n_conds
+    text(ci, deltaU(ci)+max(deltaU)*0.05, sprintf('%.3f',deltaU(ci)), ...
+         'HorizontalAlignment','center','FontSize',12,'FontWeight','bold');
+end
+grid on;
+
+% 4. Fano (robusto)
+fano_cell = NaN(1,n_conds);
+for ci=1:n_conds
+    cell_data = means_cells.(cond_list{ci});
+    if length(cell_data) > 1
+        fano_cell(ci) = var(cell_data) / mean(cell_data);
+    end
+end
+
+figure('Name','4. Fano Factor'); 
+
+fano_vals = [fano'; fano_cell];
+
+% Dibujar barras
+h = bar(fano_vals', 'grouped'); 
+set(gca, 'XTickLabel', {'Completo','Celdas'}, 'XTickLabelRotation',45);
+ylabel('Fano'); 
+title('Intrinsic Noise (Fano Factor)'); 
+grid on;
+
+% Determinar qué condiciones tienen al menos un valor real
+valid = ~all(isnan(fano_vals),1);
+
+% Ajustar tamaño de valid para que coincida con h
+valid = valid(1:numel(h));
+
+% Crear leyenda solo con las condiciones válidas
+legend(h(valid), cond_list(valid));
+
+
+% 5. EPR
+figure('Name','5. EPR'); bar(epr*1e21, 0.8, 'FaceColor','flat');
+set(gca,'XTickLabel',cond_list, 'XTickLabelRotation',45); ylabel('EPR (pJ/s)'); 
+title(sprintf('Entropy Production Rate (max/min = %.1f)', max(epr)/min(epr)));
+for ci=1:n_conds
+    text(ci, epr(ci)*1e21*1.05, sprintf('%.2f', epr(ci)*1e21), ...
+         'HorizontalAlignment','center', 'FontSize',11);
+end
+grid on;
+
+% 6. Higher Moments
+figure('Name','6. Higher Moments'); bar(moments', 'grouped');
+set(gca, 'XTickLabel', {'Varianza','Skewness','Kurtosis'}, 'XTickLabelRotation',45);
+ylabel('Valor'); title('Higher Moments (Flux Signature)'); legend(cond_list); grid on;
+
+%% Ventana Stats
+stats_text = {'=== ANÁLISIS TERM. AUTOMÁTICO ==='; ''};
+for ci=1:n_conds
+    cond = cond_list{ci};
+    stats_text{end+1} = sprintf('%s: ΔU=%.3f | Fano=%.3f | EPR=%.2e pJ/s', ...
+        cond, deltaU(ci), fano(ci), epr(ci)*1e21);
+end
+if n_conds > 1
+    stats_text{end+1} = ''; stats_text{end+1} = 'Ratios vs primera condición:';
+    for ci=2:n_conds
+        stats_text{end+1} = sprintf('  %s: Fano×%.1f | EPR×%.1f | ΔU×%.1f', ...
+            cond_list{ci}, fano(ci)/fano(1), epr(ci)/epr(1), deltaU(ci)/deltaU(1));
+    end
+end
+figure('Name','Interpretaciones Termodinámicas', 'Color','white');
+uicontrol('Style','text', 'Units','normalized', ...
+          'String',stats_text, 'FontSize',11, 'HorizontalAlignment','left', 'BackgroundColor','white');
+
+fprintf('¡Éxito! Análisis generado para %d condiciones.\n', n_conds);
+end

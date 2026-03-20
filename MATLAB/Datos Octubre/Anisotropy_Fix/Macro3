@@ -1,0 +1,23 @@
+
+imageCalculator("Subtract create", "Green","RED");
+selectImage("Result of Green");
+rename("Sub");
+imageCalculator("Add create", "Green","Green");
+selectImage("Result of Green");
+imageCalculator("Add create", "Result of Green","RED");
+selectImage("Result of Result of Green");
+rename("Subs");
+imageCalculator("Divide create 32-bit", "Sub","Subs");
+selectImage("Result of Sub");
+rename("FINAL");
+selectImage("Subs");
+close;
+selectImage("Result of Green");
+close;
+selectImage("Green");
+close;
+selectImage("Sub");
+close;
+selectImage("RED");
+close;
+selectImage("FINAL");

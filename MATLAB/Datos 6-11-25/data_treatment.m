@@ -134,3 +134,6 @@ assignin('base', char(varName), Tcells);
 end
 %% We assing Fixed, Living, FCCP (if so) to a new MSD table
 MSD=table(Fixed, Living);
+
+
+data=table(Anisotropy,MSD);

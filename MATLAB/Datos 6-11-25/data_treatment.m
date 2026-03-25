@@ -1,74 +1,136 @@
 
 clc
-% Convert the anisotropy and msd data to tables
-anisotropy_table = array2table(anisotropy, 'VariableNames', strcat('Anisotropy_', string(1:size(anisotropy, 2))));
-msd_table = array2table(intensity, 'VariableNames', strcat('MSD_', string(1:size(intensity, 2))));
-% *** NUEVO: 3 condiciones - AJUSTA ESTOS ÍNDICES A TUS DATOS ***
-anisotropyfixed = array2table(anisotropy_table{1:11, 2:7});           % FIXED
-anisotropylive = array2table(anisotropy_table{14:end, 2:end});         % LIVE  ← CAMBIA XX,YY,ZZ
-%anisotropyfccp  = array2table(anisotropy_table{70:end, 2:25});         % FCCP ← CAMBIA AA,BB,CC,DD
-msdfixed  = array2table(msd_table{1:11, 2:end});                        % FIXED
-msdlive   = array2table(msd_table{14:end, 2:end});                      % LIVE  ← CAMBIA EE,FF,GG              % LIVE  ← CAMBIA EE,FF,GG
-%msdfccp   = array2table(msd_table{34:end, 2:10});                      % FCCP ← CAMBIA HH,II,JJ,KK
-variables_anisotropy = {"Frame","Area","Mean","StdDev","Min","Max","Median","Kurt"};
-variables_msd = {"\tau / \delta t","MSD","SD"};
-categories = anisotropy_table.Anisotropy_1;
-categories = categories(~cellfun('isempty', categories));
-% *** NUEVO: Calcula num_cells para las 3 condiciones ***
-num_cells_anisotropy_fixed = ceil(length(anisotropyfixed.Properties.VariableNames) / length(variables_anisotropy));
-num_cells_anisotropy_live  = ceil(length(anisotropylive.Properties.VariableNames)  / length(variables_anisotropy));
-%num_cells_anisotropy_fccp  = ceil(length(anisotropyfccp.Properties.VariableNames)  / length(variables_anisotropy));
-num_cells_msdfixed  = ceil(length(msdfixed.Properties.VariableNames)  / length(variables_msd));
-num_cells_msdlive   = ceil(length(msdlive.Properties.VariableNames)   / length(variables_msd));
-%num_cells_msdfccp   = ceil(length(msdfccp.Properties.VariableNames)   / length(variables_msd));
-% *** NUEVO: Estructura data con las 3 condiciones ***
-data = struct('Anisotropy', struct('FIXED', struct('valores', anisotropyfixed, 'num_cell', num_cells_anisotropy_fixed), ...
-                               'LIVE',  struct('valores', anisotropylive,  'num_cell', num_cells_anisotropy_live)), ... %'FCCP',  struct('valores', anisotropyfccp,  'num_cell', num_cells_anisotropy_fccp)), ...
-              'MSD', struct('FIXED', struct('valores', msdfixed,  'num_cell', num_cells_msdfixed), ...
-                            'LIVE',  struct('valores', msdlive,   'num_cell', num_cells_msdlive)));%, ...
-                           % 'FCCP',  struct('valores', msdfccp,   'num_cell', num_cells_msdfccp)));
-% Divide each table in 'valores' into blocks based on 'num_cell' along columns
-for type = fieldnames(data)'
-    for condition = fieldnames(data.(type{1}))'
-        num_cells = data.(type{1}).(condition{1}).num_cell;
-        original_table = data.(type{1}).(condition{1}).valores;
-        block_size = ceil(width(original_table) / num_cells);
-        
-        % Create a new structure to hold the divided tables
-        divided_tables = struct();
-        
-        for i = 1:num_cells
-            start_idx = (i-1) * block_size + 1;
-            end_idx = min(i * block_size, width(original_table));
-            divided_tables.(sprintf('celula_%d', i)) = original_table(:, start_idx:end_idx);
-        end
-        
-        % Update the 'valores' field with the divided tables
-        data.(type{1}).(condition{1}).valores = divided_tables;
+Anisotropy=table(Anisotropy_Living,Anisotropy_Fixed);
+MSD=table(MSD_Living,MSD_Fixed);
+%We identify all the conditions (Fixed, Licing, FCCp, etc)
+conditions_Anisotropy=Anisotropy.Properties.VariableNames;
+conditions_MSD=MSD.Properties.VariableNames;
+%All the variables Fiji gives us. IMPORTANT TO MODIFY IF NEEDED.
+variables= ["Frame","Area","Mean","StdDev","Min","Max","Median","Skew","Kurt"];
+
+%This loop ensures we go trough all the conditions no matter how many
+for i= 1:numel(conditions_Anisotropy)
+    
+    % "name" would be the condition (Anisotropy_Living, Anisotropy,Fixed)
+    name=conditions_Anisotropy{i};
+    T=Anisotropy.(name);%Anisotropy.Anisotropy_Living/Anisotropy_Fixed
+%% We obtain the condition
+
+    % In this loop we obtain the condition in a name to name a future table
+    % like that
+    prefix = "Anisotropy_";%All the initial imported tables have this structure
+    if startsWith(name, prefix)
+        suffixText = extractAfter(name, strlength(prefix)); %We extract the condition
+    else
+        suffixText = ""; % empty if prefix not present
+    end
+    detectedCondition= suffixText; %Final variable with the condition. 
+ %% We split the table into smaller tables in here. 
+
+    %Total number of cells
+    cells=numel(T.Properties.VariableNames)/numel(variables);
+
+    %Presaved space for the individual tables per cell
+    celulas=cell(1:cells);
+
+    %Loop to split tables per cell and store them. 
+    for k=1:cells
+        celulas{k} = T(:, 1:numel(variables));
+        celulas{k}.Properties.VariableNames=variables; 
+        T(:, 1:numel(variables))=[];
+    end
+    %Cells with the names of the future tables. It goes like
+    %"cell1,"cell2",...,"celln". Automatically detected by "cells" computed
+    %previously. 
+    numCelulas = cellstr("cell" + string(1:cells));
+
+    % Construir una cell array con las subtablas
+    subTables = cell(1,cells);
+    for k = 1:cells
+        subTables{k} = celulas{k};
+    end
+    % Convertir a tabla con nombres de variables por celda
+    Tcells = cell2table(subTables, 'VariableNames', numCelulas);
+%% We rename the table "Tcells" as the condition detected "Fixed", "Living", etc. 
+    
+% We just make sure it is a valid name
+if isempty(detectedCondition)
+    varName = "AnisotropyTable";
+else
+    varName = regexprep(detectedCondition, '[^a-zA-Z0-9_]', '_');
+    if ~isempty(regexp(varName(1), '\d', 'once'))
+        varName = "_" + varName;
     end
 end
-% Iterate over each type (Anisotropy, MSD) and condition (FIXED, LIVE, FCCP)
-for type = fieldnames(data)'
-    for condition = fieldnames(data.(type{1}))'
-        % Access the divided tables
-        divided_tables = data.(type{1}).(condition{1}).valores;
-        
-        % Iterate over each cell in the divided tables
-        for i = 1:data.(type{1}).(condition{1}).num_cell
-            % Get the current table
-            current_table = divided_tables.(sprintf('celula_%d', i));
-            
-            % Set the variable names from the first row
-            current_table.Properties.VariableNames = current_table{1, :};
-            
-            % Remove the first row
-            current_table(1, :) = [];
-            
-            % Update the divided table with the modified current table
-            divided_tables.(sprintf('celula_%d', i)) = current_table;
-        end
-        
-        % Update the 'valores' field with the modified divided tables
-        data.(type{1}).(condition{1}).valores = divided_tables;
+
+% New table with the same values as Tcells but with the name of
+% "detectedSuffix"
+assignin('base', char(varName), Tcells);
+
+end
+%% We Assign Fixed, Living, FCCP (if so) to a new Anisotropy Table
+Anisotropy=table(Fixed, Living);
+%%  Same process but for MSD 
+   %This loop ensures we go trough all the conditions no matter how many
+for i= 1:numel(conditions_MSD)
+
+    
+    % "name" would be the condition (Anisotropy_Living, Anisotropy,Fixed)
+    name=conditions_MSD{i};
+    T=MSD.(name);%Anisotropy.Anisotropy_Living/Anisotropy_Fixed
+%% We obtain the condition
+
+    % In this loop we obtain the condition in a name to name a future table
+    % like that
+    prefix = "MSD_";%All the initial imported tables have this structure
+    if startsWith(name, prefix)
+        suffixText = extractAfter(name, strlength(prefix)); %We extract the condition
+    else
+        suffixText = ""; % empty if prefix not present
+    end
+    detectedCondition= suffixText; %Final variable with the condition. 
+ %% We split the table into smaller tables in here. 
+
+    %Total number of cells
+    cells=numel(T.Properties.VariableNames)/numel(variables);
+
+    %Presaved space for the individual tables per cell
+    celulas=cell(1:cells);
+
+    %Loop to split tables per cell and store them. 
+    for k=1:cells
+        celulas{k} = T(:, 1:numel(variables));
+        celulas{k}.Properties.VariableNames=variables; 
+        T(:, 1:numel(variables))=[];
+    end
+    %Cells with the names of the future tables. It goes like
+    %"cell1,"cell2",...,"celln". Automatically detected by "cells" computed
+    %previously. 
+    numCelulas = cellstr("cell" + string(1:cells));
+
+    % Construir una cell array con las subtablas
+    subTables = cell(1,cells);
+    for k = 1:cells
+        subTables{k} = celulas{k};
+    end
+    % Convertir a tabla con nombres de variables por celda
+    Tcells = cell2table(subTables, 'VariableNames', numCelulas);
+%% We rename the table "Tcells" as the condition detected "Fixed", "Living", etc. 
+    
+% We just make sure it is a valid name
+if isempty(detectedCondition)
+    varName = "MSDTable";
+else
+    varName = regexprep(detectedCondition, '[^a-zA-Z0-9_]', '_');
+    if ~isempty(regexp(varName(1), '\d', 'once'))
+        varName = "_" + varName;
     end
 end
+
+% New table with the same values as Tcells but with the name of
+% "detectedSuffix"
+assignin('base', char(varName), Tcells);
+
+end
+%% We assing Fixed, Living, FCCP (if so) to a new MSD table
+MSD=table(Fixed, Living);

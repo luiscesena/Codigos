@@ -1,4 +1,3 @@
-
 clc
 Anisotropy=table(Anisotropy_Living,Anisotropy_Fixed);
 MSD=table(MSD_Living,MSD_Fixed);
@@ -7,6 +6,9 @@ conditions_Anisotropy=Anisotropy.Properties.VariableNames;
 conditions_MSD=MSD.Properties.VariableNames;
 %All the variables Fiji gives us. IMPORTANT TO MODIFY IF NEEDED.
 variables= ["Frame","Area","Mean","StdDev","Min","Max","Median","Skew","Kurt"];
+
+%We initialize the structure data to store al the data
+data=struc;
 
 %This loop ensures we go trough all the conditions no matter how many
 for i= 1:numel(conditions_Anisotropy)
@@ -135,5 +137,6 @@ end
 %% We assing Fixed, Living, FCCP (if so) to a new MSD table
 MSD=table(Fixed, Living);
 
-
-data=table(Anisotropy,MSD);
+%% Final asignation 
+data.Anisotropy=Anisotropy;
+data.MSD=MSD;

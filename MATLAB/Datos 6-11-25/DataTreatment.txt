@@ -8,7 +8,7 @@ conditions_MSD=MSD.Properties.VariableNames;
 variables= ["Frame","Area","Mean","StdDev","Min","Max","Median","Skew","Kurt"];
 
 %We initialize the structure data to store al the data
-data=struc;
+data=struct;
 
 %This loop ensures we go trough all the conditions no matter how many
 for i= 1:numel(conditions_Anisotropy)
@@ -50,9 +50,36 @@ for i= 1:numel(conditions_Anisotropy)
     subTables = cell(1,cells);
     for k = 1:cells
         subTables{k} = celulas{k};
+
+    %% Quitamos los outlayers de los datos. 
+        % Crear la subtabla de la célula k
+        subTables{k}.Properties.VariableNames = variables;
+        
+        % Señal de interés
+        y = subTables{k}.Mean;  
+    
+        % --- Detección local de outliers (Hampel / movmedian) + relleno ---
+        win = 9;                        % ventana impar; ajusta según tu serie
+        thr = 3;                        % factor de umbral (≈3 MAD locales)
+    
+        % Rellenar outliers y obtener máscara lógica
+        [yClean, isOutlier] = filloutliers(y, "linear", ...
+                                          "movmedian", win, ...
+                                          "ThresholdFactor", thr);
+    
+        % Guardar resultados en la tabla
+        subTables{k}.Mean_isOutlier_local = isOutlier;
+        subTables{k}.Mean_clean           = yClean;
+    
+        % Si SOLO quieres la señal limpia, puedes sobreescribir Mean:
+        subTables{k}.Mean = yClean;
+       
     end
     % Convertir a tabla con nombres de variables por celda
     Tcells = cell2table(subTables, 'VariableNames', numCelulas);
+
+    
+
 %% We rename the table "Tcells" as the condition detected "Fixed", "Living", etc. 
     
 % We just make sure it is a valid name
@@ -100,21 +127,40 @@ for i= 1:numel(conditions_MSD)
     celulas=cell(1:cells);
 
     %Loop to split tables per cell and store them. 
-    for k=1:cells
-        celulas{k} = T(:, 1:numel(variables));
-        celulas{k}.Properties.VariableNames=variables; 
-        T(:, 1:numel(variables))=[];
+    for k = 1:cells
+
+        subTables{k} = celulas{k};
+        % Crear la subtabla de la célula k
+        subTables{k} = T(:, 1:numel(variables));
+        subTables{k}.Properties.VariableNames = variables;
+    
+        % Señal de interés
+        y = subTables{k}.Mean;          % asumimos columna numérica
+    
+        % --- Detección local de outliers (Hampel / movmedian) + relleno ---
+        win = 9;                        % ventana impar; ajusta según tu serie
+        thr = 3;                        % factor de umbral (≈3 MAD locales)
+    
+        % Rellenar outliers y obtener máscara lógica
+        [yClean, isOutlier] = filloutliers(y, "linear", ...
+                                          "movmedian", win, ...
+                                          "ThresholdFactor", thr);
+    
+        % Guardar resultados en la tabla
+        subTables{k}.Mean_isOutlier_local = isOutlier;
+        subTables{k}.Mean_clean           = yClean;
+    
+        % Si SOLO quieres la señal limpia, puedes sobreescribir Mean:
+        subTables{k}.Mean = yClean;
+    
+        % Seguir descartando las columnas usadas en T (como en tu código original)
+        T(:, 1:numel(variables)) = [];
     end
     %Cells with the names of the future tables. It goes like
     %"cell1,"cell2",...,"celln". Automatically detected by "cells" computed
     %previously. 
     numCelulas = cellstr("cell" + string(1:cells));
 
-    % Construir una cell array con las subtablas
-    subTables = cell(1,cells);
-    for k = 1:cells
-        subTables{k} = celulas{k};
-    end
     % Convertir a tabla con nombres de variables por celda
     Tcells = cell2table(subTables, 'VariableNames', numCelulas);
 %% We rename the table "Tcells" as the condition detected "Fixed", "Living", etc. 

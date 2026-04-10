@@ -151,8 +151,8 @@ for (i = 0; i < lengthOf(list); i++) {
                 outName = outName + "_" + formatted + "_" + canalNum[c] + ".tif";
             } else {
                 // Single cell
-                outName = subparts[0] + "_cell" + cellNum + "_" + formatted + "_" + canalNum[c] + ".tif";
-                if (isBG) outName = subparts[0] + "_BG_" + canalNum[c] + ".tif";
+				outName = subparts[0] + "_cell" + cellNum + "_" + formatted + "_" + canalNum[c] + ".tif";
+				if (isBG) outName = subparts[0] + "_BG_" + formatted + "_" + canalNum[c] + ".tif";
             }
 
             saveAs("Tiff", saveDir + outName);
@@ -167,3 +167,4 @@ for (i = 0; i < lengthOf(list); i++) {
 
 // Mensaje de finalización
 print("✅ Procesamiento completado: todos los stacks ajustados y convertidos a gris.");
+run("Collect Garbage");

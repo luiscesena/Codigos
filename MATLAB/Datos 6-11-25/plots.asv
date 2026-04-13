@@ -1,0 +1,60 @@
+function plots(data, varargin)
+    topFields = fieldnames(data); % Anisotropy y MSD
+
+    for i = 1:numel(topFields)
+        sub = data.(topFields{i});
+        subVars = sub.Properties.VariableNames; % Fixed, Living, etc.
+    end
+
+    % Recolección de cellFields por cada sub (manteniendo nombres de variables)
+    cellFields = cell(1, numel(subVars)); % cada columna corresponde a una subVar
+    % inicializar celulas como cell array con tamaño [numel(topFields), numel(subVars)]
+    celulas = cell(numel(topFields), numel(subVars));
+
+     %% Storing data
+    for j = 1:numel(topFields)
+        for k = 1:numel(subVars)
+            % Guardar la tabla/estructura en la posición {j,k}
+            celulas{j,k} = data.(topFields{j}).(subVars{k});
+            flds = fieldnames(celulas{j,k}); % todos los campos en "celulas"
+            isCellField = startsWith(flds, 'cell');
+            % Guardar los valores de flds(isCellField) en la columna k de cellFields
+            cellFields{k} = flds(isCellField);
+        end
+    end
+ %% Plotting
+    colors = [0 0 1; 1 0 0;0 1 0];
+    for j = 1:numel(topFields)
+        figure;
+        for k = 1:numel(subVars)
+            for i = 1:numel(cellFields{k})
+                xaxis=celulas{j, k}.(cellFields{k}{i}){:}.Frame;
+                yaxis=celulas{j, k}.(cellFields{k}{i}){:}.Mean;
+                if k== 1
+                    plot(xaxis,yaxis,'Color',colors(k,:),'LineWidth',1,'LineStyle','--','Marker','square','DisplayName',subVars{k});
+                elseif k==2
+                    plot(xaxis,yaxis,'Color',colors(k,:),'LineWidth',1,'LineStyle','--','Marker','*','DisplayName',subVars{k});
+                else
+                    plot(xaxis,yaxis,'Color',colors(k,:),'LineWidth',1,'LineStyle','--','Marker','*','DisplayName',subVars{k});
+                end 
+                hold on;
+                
+                  % only add one legend entry per subVar per plot
+                  legendEntries{i,k} = subVars{k};
+
+            end
+        end
+        grid on; 
+        hold off;
+        title([topFields{j}]);
+        if j==1
+            xlabel([celulas{j,k}.(cellFields{k}{1}){:}.Properties.VariableNames{1}],"FontSize",14);
+        else
+            xlabel('n','FontSize',14);
+        end
+        ylabel([topFields{j}, ' value (A.U.)'],"FontSize",14);
+        legend([legendEntries{1,1},legendEntries{1,2}], 'Location', 'best');
+    end
+
+        
+    end

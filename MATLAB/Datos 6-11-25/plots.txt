@@ -1,4 +1,4 @@
-function plots(data, varargin)
+unction plots(data, varargin)
     topFields = fieldnames(data); % Anisotropy y MSD
 
     for i = 1:numel(topFields)

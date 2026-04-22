@@ -20,7 +20,7 @@
 
 
 
-
+run("Collect Garbage"); // libera memoria de imágenes previas
 
 // Detecta si un nombre de archivo contiene BG en el patrón esperado
 function isBackground(name) {

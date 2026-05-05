@@ -8,7 +8,7 @@ function Termodinamica(data)
     subVars = sub.Properties.VariableNames;   % Fixed, Living, FCCP, ...
     celulas = cell(numel(topFields), numel(subVars));
     cellFields  = cell(1, numel(subVars));  
-    nBins = 80;
+    nBins = 4;
 
    %% Reading conditions and setting variables. 
    [celulas, cellFields,subVars] = buildCellsAndFields(data, topFields,celulas,subVars,cellFields);
@@ -144,7 +144,7 @@ for b = 1:nBins
 end
 
 %% Deriva y difusión
-[a_cell, D_cell] = computeDriftDiff(x0, dx, idxBins, dt, nSubVars, cellFields);
+[a_cell, D_cell] = computeDriftDiff(x0, dx, idxBins, dt, subVars, cellFields);
 %% Flujo
 
 

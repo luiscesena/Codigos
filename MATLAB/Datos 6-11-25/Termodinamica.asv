@@ -2,29 +2,27 @@ function Termodinamica(data)
     K_b=1.380649e-23; %Constante de boltzman 
     dt=5; %segs
     topFields = fieldnames(data);   %{'Anisotropy','MSD'}
-    nBins = 80;
+    %In here we just take anisotropy since MSD is function of anisotropy.
+    %and therefore have the same conditions.
+    sub     = data.(topFields{1}); 
+    subVars = sub.Properties.VariableNames;   % Fixed, Living, FCCP, ...
+    celulas = cell(numel(topFields), numel(subVars));
+    cellFields  = cell(1, numel(subVars));  
+    nBins = 4;
+
+   %% Reading conditions and setting variables. 
+   [celulas, cellFields,subVars] = buildCellsAndFields(data, topFields,celulas,subVars,cellFields);
+   %% --- 2) Construir TODOS los Mean para fijar los edges comunes --- j=1 -----> Anisotropy; j=2 -------->MSD
+   [all_means, edges, xmax, xmin, xmid] = computeCommonEdges(celulas, cellFields, nBins,topFields,subVars);
     for j = 1:numel(topFields)
-
-        %% Reading conditions and setting variables. 
-        [celulas_row, cellFields] = buildCellsAndFields(data, topField{j},j);
-
-        %% --- 2) Construir TODOS los Mean para fijar los edges comunes ---
-        [all_means, edges, xmid] = computeCommonEdges(celulas_row, cellFields, nBins,j);
 
         %% --- 3) Calcular Pss(x) y U(x) por condición ---
         U      = struct();
         deltaU = zeros(numel(subVars),1);
 
         for k = 1:numel(subVars)
-            % Juntar todos los Mean de todas las células de esta condicion
-            % (fixed, living, fccp, etc)
-            all_means = [];
-            for i = 1:numel(cellFields{k}) %todas las celulas
-                vals = celulas{j,k}.(cellFields{k}{i}){:}.Mean;
-                all_means = [all_means; vals(:)];
-            end
-
-            if isempty(all_means)
+            
+            if isempty(all_means{j})
                 warning('Sin datos en %s - %s, se omite.', ...
                         topFields{j}, subVars{k});
                 U.(subVars{k}) = NaN(size(xmid));
@@ -33,7 +31,7 @@ function Termodinamica(data)
             end
 
             % PDF estacionaria
-            P = histcounts(all_means, edges, 'Normalization','pdf'); %"histograma" sin grafica
+            P = histcounts(all_means{j,k}, edges{j}, 'Normalization','pdf'); %"histograma" sin grafica
             P = max(P, 1e-8);          % Is an array with all values AT LEAST 1e-8 to avoid 0. 
             U.(subVars{k}) = -log(P);  % Effective potential per condition (fixed, living, etc). 
 
@@ -54,7 +52,7 @@ function Termodinamica(data)
             if all(isnan(U.(subVars{k})))
                 continue;
             end
-            h = plot(xmid, U.(subVars{k}), 'LineWidth', 2,'Color', colors(k,:), 'DisplayName', subVars{k}); %it is used "xmid" to have the central value of the bin, not the border. 
+            h = plot(xmid{j}, U.(subVars{k}), 'LineWidth', 2,'Color', colors(k,:), 'DisplayName', subVars{k}); %it is used "xmid" to have the central value of the bin, not the border. 
             leg(end+1) = h; %We store the plot to the array. 
         end
 
@@ -101,8 +99,6 @@ function Termodinamica(data)
      
     %% =========================Dynamics===================================
 
-    [celulas_row, cellFields] = buildCellsAndFields(data, topField{1});
-    [all_means, edges, xmid] = computeCommonEdges(celulas_row, cellFields(1), nBins,1);
     vals={};
     dx={};
     % We obtain
@@ -121,11 +117,10 @@ function Termodinamica(data)
 % de los valores en x0 que caen dentro del intervalo [edges(b), edges(b+1))
 % Resultado: idxBins{b}{k,i} es un cell array por bin; dentro hay una cell
 % por cada par (k,i) con los índices relativos a x0{k,i}.
-nBins = numel(edges)-1;
 idxBins = cell(nBins,1);
 for b = 1:nBins
-    eL = edges(b);
-    eR = edges(b+1);
+    eL = edges{1}(b);
+    eR = edges{1}(b+1);
     % Para cada condición k y cada célula i, buscar índices en x0{k,i}
     idxPerCondition = cell(size(x0)); % mismo tamaño que x0 (k,i)
     for k = 1:size(x0,1) %recorrido por todas las condiciones
@@ -149,37 +144,7 @@ for b = 1:nBins
 end
 
 %% Deriva y difusión
-a_cell = cell(numel(subVars), size(x0,2));   % a_cell{k,i}(b)
-D_cell = cell(numel(subVars), size(x0,2));   % D_cell{k,i}(b)
-
-for k = 1:numel(subVars)          % recorre condiciones
-    for i = 1:numel(cellFields{k})   % recorre células de la condición
-
-        a_cell{k,i} = nan(1, nBins);
-        D_cell{k,i} = nan(1, nBins);
-
-        for b = 1:nBins
-            idx = idxBins{b}{k,i};   % índices dentro de x0{k,i}
-
-            if isempty(idx) || numel(idx) < 5
-                continue;            % poca estadística → dejamos NaN
-            end
-
-            dx_bin = dx{k,i}(idx);   % incrementos que salen de ese bin
-
-            % Deriva local: incremento medio / dt
-            a_cell{k,i}(b) = mean(dx_bin) / dt; %Esto es por celula y por condicion
-
-            % Difusión local: var(dx)/(2 dt)
-            D_cell{k,i}(b) = var(dx_bin, 1) / (2*dt); %Esto es por celula y por condicion
-        end
-
-        % Rellenar huecos NaN por interpolación suave
-        a_cell{k,i} = fillmissing(a_cell{k,i}, 'linear', 'EndValues', 'nearest');
-        D_cell{k,i} = fillmissing(D_cell{k,i}, 'linear', 'EndValues', 'nearest');
-        D_cell{k,i}(D_cell{k,i} <= 0 | ~isfinite(D_cell{k,i})) = eps;
-    end
-end
+[a_cell, D_cell] = computeDriftDiff(x0, dx, idxBins, dt, subVars, cellFields);
 %% Flujo
 
 
@@ -474,7 +439,7 @@ end
     
     %% EPR local en tiempo: epr(x,t) = J(x,t)^2 / (D(x,t)*P(x,t))
     
-    nCond = numel(subVars);
+
     
     % EPR local por celula y ventana
     EPRx_cell_w = cell(nCond, size(x0,2), N_Window);
@@ -561,46 +526,52 @@ end
 %% Functions
 
 
-function [celulas_row, cellFields] = buildCellsAndFields(data, topField,j)
-    sub     = data.(topField{j});
-    subVars = sub.Properties.VariableNames;   % Fixed, Living, FCCP, ...
-    
-    celulas_row = cell(numel(topFields), numel(subVars));
-    cellFields  = cell(1, numel(subVars));
-    
-    for k = 1:numel(subVars)
-        celulas_row{j,k} = data.(topField{j}).(subVars{k});
-        flds             = fieldnames(celulas_row{j,k});
-        isCellField      = startsWith(flds, 'cell'); % "cell1","cell2",...
-        cellFields{k}    = flds(isCellField);
+function [celulas, cellFields,subVars] = buildCellsAndFields(data, topFields,celulas,subVars,cellFields)
+    for j= 1:numel(topFields)
+        for k = 1:numel(subVars)
+            celulas{j,k} = data.(topFields{j}).(subVars{k});
+            flds             = fieldnames(celulas{j,k});
+            isCellField      = startsWith(flds, 'cell'); % "cell1","cell2",...
+            cellFields{k}    = flds(isCellField);
+        end
     end
 end
 
-function [all_means, edges, xmid] = computeCommonEdges(celulas_row, cellFields, nBins,j)
-    all_means = [];
-        for k = 1:numel(cellFields)
+function [all_means, edges, xmax, xmin, xmid] = computeCommonEdges(celulas, cellFields, nBins,topFields,subVars)
+    
+    all_means = cell(numel(topFields), numel(subVars));   % all_means{j} = todos los Mean de ese topField
+    xmin      = nan(numel(topFields), 1);    % xmin(j) para cada topField
+    xmax      = nan(numel(topFields), 1);    % xmax(j)
+    edges     = cell(numel(topFields), 1);   % edges{j} = vector de edges para ese topField
+    xmid      = cell(numel(topFields), 1);   % xmid{j} = centros de bin para ese topField
+    for j = 1:numel(topFields)
+        all_means{j} = [];
+        for k = 1:numel(subVars)
             for i = 1:numel(cellFields{k}) %Todas las celulas. 
-                vals = celulas_row{j,k}.(cellFields{k}{i}){:}.Mean;
+                vals = celulas{j,k}.(cellFields{k}{i}){:}.Mean;
                 % "all_means" va a guardar todos los means para de todas
                 % las celulas para fixed y living, para encontrar los
                 % bordes en comun. Esto con fines de la grafica final. 
-                all_means = [all_means; vals(:)];
+                all_means{j,k} = [all_means{j,k}; vals(:)];
 
             end
+            if isempty(all_means{j,k})
+               warning('No hay datos de Mean para %s, se salta.', topFields{j});
+            end
         end
+        all_vals = [all_means{j,:}];  % concatena los k en una sola celda fila
+        all_vals = [all_vals(:)];     % convierte a vector numérico
+        range_all = range(all_vals);
 
-        if isempty(all_means)
-            warning('No hay datos de Mean para %s, se salta.', topFields{j});
-        end
-
-        range_all = range(all_means); %Range of all the data. Max value - min value
+        %range_all = range(all_means{j,:}); %Range of all the data. Max value - min value
         if range_all <= 0
             range_all = 0.02; % mínimo para evitar degeneracias
         end
-        xmin = min(all_means) - 0.1*range_all;
-        xmax = max(all_means) + 0.1*range_all;
-        edges = linspace(xmin, xmax, nBins+1); %Range for the plot split in nBins
-        xmid  = 0.5*(edges(1:end-1) + edges(2:end)); %Half of the bin (Example: if edges =[0.3, 0.5, 0.7], xmid=[0.4, 0.6]
+        xmin(j) = min(all_vals) - 0.1*range_all;
+        xmax(j) = max(all_vals) + 0.1*range_all;
+        edges{j} = linspace(xmin(j), xmax(j), nBins+1); %Range for the plot split in nBins
+        xmid{j}  = 0.5*(edges{j}(1:end-1) + edges{j}(2:end)); %Half of the bin (Example: if edges =[0.3, 0.5, 0.7], xmid=[0.4, 0.6]
+    end
 end
 
 function [a_cell, D_cell] = computeDriftDiff(x0, dx, idxBins, dt, nSubVars, cellFields)

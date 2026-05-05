@@ -38,7 +38,7 @@ function AnalisisTermodinamico(data)
             continue;
         end
 
-        nBins = 15;
+        nBins = 12;
         range_all = range(all_means); %Range of all the data. Max value - min value
         if range_all <= 0
             range_all = 0.02; % mínimo para evitar degeneracias
@@ -73,7 +73,10 @@ function AnalisisTermodinamico(data)
             P = histcounts(all_means, edges, 'Normalization','pdf'); %"histograma" sin grafica
             P = max(P, 1e-8);          % Is an array with all values AT LEAST 1e-8 to avoid 0. 
             U.(subVars{k}) = -log(P);  % Effective potential per condition (fixed, living, etc). 
-
+            
+            % [f, xi] = ksdensity(all_means, xmid); % Kernel Density Estimation
+            % P = max(f, 1e-8);
+            % U.(subVars{k}) = -log(P);
             % Barrera global simple
             deltaU(k) = max(U.(subVars{k})) - min(U.(subVars{k}));
         end
@@ -360,7 +363,7 @@ end
 
 
     %% ==================Flujo Promedio===============================
-
+    Jcond = cell(numel(subVars), 1);
     for k = 1:size(J_cell,1)
         Jmat = [];
         for i = 1:size(J_cell,2)

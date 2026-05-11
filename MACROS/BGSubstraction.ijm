@@ -64,7 +64,7 @@ bgFiles = newArray();
 
 for (i = 0; i < bgFileList.length; i++) {
     fileName = bgFileList[i];
-    print(fileName);
+    
     // Skip subfolders
     if (File.isDirectory(bgDir + fileName)) continue;
     

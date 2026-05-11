@@ -12,15 +12,24 @@
  * because it was made with that name format in mind. 
  * The outcoming images are stored in a subfolder and follow the template:
  * 
- * singlecells: <Folername>_cell<X>_<Photo Number>.tif
+ * singlecells: <Foldername>_cell<X>_<Photo Number>.tif
  * 
  * spheroids: <Foldername>_sph<X>_<arriba/abajo/centro>_<Photo Number>.tif
  * 
  */
 
+//Para asegurar orden alfabetico=orden numerico
+function padZero(n) {
+    if (n < 10)
+        return "000" + n;
+    else if (n < 100)
+        return "00" + n;
+    else if (n < 1000)
+        return "0" + n;
+    else
+        return "" + n;
+}
 
-
-run("Collect Garbage"); // libera memoria de imágenes previas
 
 // Detecta si un nombre de archivo contiene BG en el patrón esperado
 function isBackground(name) {
@@ -107,8 +116,8 @@ for (i = 0; i < list.length; i++) {
     if (tipo == "single") {
         // ---------- SINGLE CELLS ----------
         // Formato: single_cells_cell1_0001
-        tokens = split(base, "_");  // ["single","cells","cell1","0001"]
-        group = tokens[4];          // cell1, cell2...
+        tokens = split(base, "_");  // ["single","cells","cell1","0001"] SINGLE SERIA TOKEN[0]
+        group = tokens[3];          // cell1, cell2...
     } else {
     	if (isBackground(base)) {
     		// Formato: spheroids_<TextoExtra>_sph1_<BG>_abajo_0001
@@ -189,10 +198,10 @@ for (i = 0; i < list.length; i++) {
     // =============================
     if (tipo == "single") {
         // SINGLE CELL
-        newName = folderName + "_cell" + cellID + "_" + fotoID + ".tif";
+        newName = folderName + "_cell" + cellID + "_" + padZero(fotoID) + ".tif";
     } else {
         // SPHEROIDS
-        newName = folderName +"_" + group + "_" + fotoID + ".tif";
+        newName = folderName +"_" + group + "_" + padZero(fotoID) + ".tif";
     }
 
     saveAs("Tiff", outputDir + newName);

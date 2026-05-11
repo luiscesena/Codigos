@@ -1,3 +1,18 @@
+
+//Para asegurar orden alfabetico=orden numerico
+function padZero(n) {
+    if (n < 10)
+        return "000" + n;
+    else if (n < 100)
+        return "00" + n;
+    else if (n < 1000)
+        return "0" + n;
+    else
+        return "" + n;
+}
+
+
+
 // Macro ImageJ/Fiji - Optimizado: ordenamiento, manejo de memoria, errores y limpieza
 run("Close All");
 run("Collect Garbage"); // libera memoria de imágenes previas
@@ -76,7 +91,7 @@ function swap(arr, a, b) {
     tmp = arr[a]; arr[a] = arr[b]; arr[b] = tmp;
 }
 function partition(arr, left, right) {
-    pivot = fileFrames[arr[Math.floor((left+right)/2)]];
+    pivot = fileFrames[arr[floor((left+right)/2)]];
     i = left; j = right;
     while (i <= j) {
         while (fileFrames[arr[i]] < pivot) i++;
@@ -219,7 +234,7 @@ for (u = 0; u < lengthOf(uniqueCells); u++) {
             if (isOpen("Stack")) {
                 selectWindow("Stack");
                 run("Z Project...", "projection=[Average Intensity]");
-                avgOutName = outDir + "cell" + cellNum + "_DiffSquared_Average_j" + j + ".tif";
+                avgOutName = outDir + "cell" + cellNum + "_DiffSquared_Average_j" + padZero(j) + ".tif";
                 saveAs("Tiff", avgOutName);
                 close(); // cierra la proyección
                 // Cerrar TempStack si sigue abierto

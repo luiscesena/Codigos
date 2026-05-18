@@ -126,18 +126,16 @@ for (i = 0; i < bgFiles.length; i++) {
     bgFileName = bgFiles[i];
     
     // Extract frame number from "_BG_X.tif"
-    // Pattern: anything_BG_NUMBER.tif
+    // Pattern: BG_ANYTHING_NUMBER.tif
     bgIdx = indexOf(bgFileName, "_BG_");
     
     if (bgIdx >= 0) {
-        // Get text after "_BG_"
-        afterBG = substring(bgFileName, bgIdx + 4);  // 4 = length of "_BG_"
-        
-        // Remove extension
-        frameStr = replace(afterBG, "\\..*", "");
-        
-        // Convert to number
-        frameNum = parseInt(frameStr);
+        bgTokens = split(bgFileName, "_.");
+		frameNum = -1;
+		for (t = bgTokens.length - 1; t >= 0; t--) {
+    		val = parseInt(bgTokens[t]);
+    	if (!isNaN(val)) { frameNum = val; break; }
+		}
         
         print("Mapeando BG Frame " + frameNum + ": " + bgFileName);
         

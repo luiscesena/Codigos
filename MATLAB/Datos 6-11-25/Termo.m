@@ -1,7 +1,15 @@
 function Termo (data)
+%LA DIFERENCIA CON ANALISIS TERMODINAMICO ES QUE PARA LA SECCION "DYNAMICS"
+% AQUI SE CONSIDERA UN BIN (Y EDGES) ESPECIFICO POR CONDICION, NO TODO EN
+% UNO, ES DECIR, QUE EN LOS CALCULOS DE PROBABILIDAD (P), FLUJO (J),
+% DIFUSION (D), ETC, ASI COMO LAS GRAFICAS, CADA CONDICION TIENE SU EJE X
+% EN LUGAR DE TENER UN SOLO EJE PARA TODAS LAS CONDICIONES. 
+
+
 K_b = 1.380649e-23; % Constante de Boltzman
 dt = 5; % segs
 topFields = fieldnames(data); % {'Anisotropy','MSD'}
+for f=1:1 %dummy for
 for j = 1:numel(topFields)
 %% --- 1) Reading conditions and setting variables ---
 sub = data.(topFields{j});
@@ -96,14 +104,16 @@ end
 fprintf('\n');
 end % end dummy for
 end % end for j (topFields)
+end
 %% =========================== Dynamics ===================================
-sub     = data.Anisotropy;
-subVars = sub.Properties.VariableNames;
+for f=1:1
+sub     = data.Anisotropy; % we work only with anisitropy
+subVars = sub.Properties.VariableNames; % Fixed, Living, FCCP
 
 celulas    = cell(1, numel(subVars));
 cellFields = cell(1, numel(subVars));
 for k = 1:numel(subVars)
-    celulas{1,k}  = data.Anisotropy.(subVars{k});
+    celulas{1,k}  = sub.(subVars{k});
     flds          = fieldnames(celulas{1,k});
     cellFields{k} = flds(startsWith(flds, 'cell'));
 end
@@ -119,7 +129,7 @@ for k = 1:numel(subVars)
 end
 
 % --- Paso 2: edges y grid KDE propios por condición ---
-nBins      = 15;
+nBins      = 15;%Automatizar esto
 edges_cond = struct();
 xmid_cond  = struct();
 for k = 1:numel(subVars)
@@ -168,7 +178,11 @@ for k = 1:numel(subVars)
     end
     idxBins{k} = bins_k;
 end
+end
 %% =================== Deriva y difusión =========================
+for f=1:1
+% Esto funciona igual que Analisis termodinamico, a ecepcion que tiene
+% un "edge" por condicion en lugar de uno general. 
 a_cell = cell(numel(subVars), size(x0,2)); % a_cell{k,i}(b)
 D_cell = cell(numel(subVars), size(x0,2)); % D_cell{k,i}(b)
 for k = 1:numel(subVars)
@@ -181,7 +195,7 @@ for k = 1:numel(subVars)
 
         for b = 1:nBins_k
             idx    = idxBins{k}{b}{i};
-            if isempty(idx) || numel(idx) < 5, continue; end
+            if isempty(idx) || numel(idx) < 5, continue; end %revisar
             dx_bin = dx{k,i}(idx);
             a_cell{k,i}(b) = mean(dx_bin) / dt;
             D_cell{k,i}(b) = var(dx_bin, 1) / (2*dt);
@@ -191,11 +205,14 @@ for k = 1:numel(subVars)
         D_cell{k,i} = fillmissing(D_cell{k,i}, 'linear', 'EndValues', 'nearest');
         D_cell{k,i}(D_cell{k,i} <= 0 | ~isfinite(D_cell{k,i})) = eps;
     end
-end
+    end
+end 
 %% ============================= Flujo ================================
 % Probabilidad por célula con KDE (consistente con U(x))
 % Se evalúa sobre xmid_k (centros de bins propios de cada condición)
 % para garantizar que P, a_cell y D_cell tengan la misma longitud.
+
+for f=1:1
 P      = cell(numel(subVars), size(x0,2));
 J_cell = cell(numel(subVars), size(x0,2));
 
@@ -216,7 +233,11 @@ for k = 1:numel(subVars)
         J_cell{k,i} = a_cell{k,i} .* P{k,i} - gradient(DP, xmid_k);
     end
 end
+end
 % --- Gráfica de flujo: media ± SEM por condición ---
+%Basicamente esto seria a lo que corresponderia el flujo promedio
+%en "Analisis termodinamico".
+
 for f_dummy = 1:1 % Dummy for to collapse it
     figure;
     colors        = [0 0 1; 1 0 0; 0 1 0];
@@ -236,14 +257,14 @@ for f_dummy = 1:1 % Dummy for to collapse it
         end
         if isempty(Jmat), continue; end
 
-        J_mean = mean(Jmat, 1, 'omitnan');
+        J_mean = mean(Jmat, 1, 'omitnan'); %Mean per cell.
         J_sem  = std(Jmat, 0, 1, 'omitnan') / sqrt(size(Jmat, 1));
 
         % Banda de error SEM como área sombreada
-        fill([xmid_k, fliplr(xmid_k)], ...
-             [J_mean + J_sem, fliplr(J_mean - J_sem)], ...
-             colors(k,:), 'FaceAlpha', 0.15, 'EdgeColor', 'none', ...
-             'HandleVisibility', 'off');
+        % fill([xmid_k, fliplr(xmid_k)], ...
+        %      [J_mean + J_sem, fliplr(J_mean - J_sem)], ...
+        %      colors(k,:), 'FaceAlpha', 0.15, 'EdgeColor', 'none', ...
+        %      'HandleVisibility', 'off');
         hold on;
 
         % Línea de la media
@@ -280,11 +301,13 @@ for f_dummy = 1:1 % Dummy for to collapse it
             % Tasa de producción de entropía: J² / (D·P)
             % Se protege el producto conjunto D·P (no solo P)
             denom    = D_cell{k,i} .* P{k,i};
-            denom(denom < 1e-12) = 1e-12;
-            EPR_bins = (J_cell{k,i}.^2) ./ denom;
+            denom(denom < 1e-12) = 1e-12; 
+            %This is a vector with same length of bins
+            EPR_bins = (J_cell{k,i}.^2) ./ denom; 
 
-            % Integración numérica (suma de Riemann)
+            % Integración numérica (suma de Riemann over all bins)
             EPR_cell{k,i} = sum(EPR_bins .* dx_bins, 'omitnan');
+            %Vector con todos los valores para una condicion.
             EPR_temp       = [EPR_temp; EPR_cell{k,i}];
         end
 
@@ -350,13 +373,14 @@ end % end dummy for
 % legend(legendHandles, 'Location', 'best');
 % end
 %% ============================== Flujo temporal =============================
+for f=1:1
 N_frames = numel(data.Anisotropy.Living.cell1{:}.Frame); % Total de frames
-WinSize  = 4;  % Frames por ventana
-N_step   = 2;  % Frames de avance por iteración
+WinSize  = 12;  % Frames por ventana, Buscar automatizar
+N_step   = 2;  % Frames de avance por iteración. Buscar automatizar. 
 N_Window = floor((N_frames - WinSize) / N_step) + 1; % Total de ventanas
 edges_cond_w = struct();
 xmid_cond_w  = struct();
-nBins_w=4;
+nBins_w=3; %Buscar Automatizar. 
 for k = 1:numel(subVars)
     x_lo_k                   = quantile(all_means_k{k}, 0.05);
     x_hi_k                   = quantile(all_means_k{k}, 0.95);
@@ -436,7 +460,12 @@ for j_cond = 1:numel(subVars)   % condición
         end
     end
 end
+end
 %% ============= Promedio del flujo temporal por condición ==========
+%Last step we got temporal flux per condition, per cell. Now in here
+% we obtain the mean over cells so we end up with temporal flux per 
+% condition.
+for f=1:1
 nCond       = numel(subVars);
 J_mean_cond = cell(nCond, 1);
 J_std_cond  = cell(nCond, 1);
@@ -454,7 +483,8 @@ for j_cond = 1:nCond
             if isempty(J_cell_w{j_cond, k, w})
                 continue;
             end
-            J_stack(k, w, :) = J_cell_w{j_cond, k, w};
+            %Reducimos la dimension de condicion.
+            J_stack(k, w, :) = J_cell_w{j_cond, k, w}; 
         end
     end
 
@@ -463,8 +493,11 @@ for j_cond = 1:nCond
     J_std_cond{j_cond}  = squeeze(std(J_stack,  0, 1, 'omitnan'));
     J_sem_cond{j_cond}  = J_std_cond{j_cond} ./ sqrt(sum(~isnan(J_stack(:,1,1)), 1));
 end
+end
+
 %% =========== Plotting temporal flux =======================
 % Centro temporal de cada ventana (tiempo real en frames)
+for f=1:1
 time_w = nan(N_Window, 1);
 for w = 1:N_Window
     idx_start = (w-1)*N_step + 1;
@@ -481,7 +514,9 @@ for j_cond = 1:nCond
     ylabel('Tiempo (Frames)');
     title(['Flujo temporal promedio: ' subVars{j_cond}]);
 end
+end
 %% ============= EPR local en tiempo ===========
+for f=1:1
 EPRx_cell_w = cell(nCond, size(x0,2), N_Window);
 
 for j_cond = 1:nCond
@@ -509,7 +544,9 @@ for j_cond = 1:nCond
         end
     end
 end
+end
 %% ============== Promedio entre células por condición ==============
+for f=1:1
 EPRx_mean_cond = cell(nCond, 1);
 
 for j_cond = 1:nCond
@@ -520,6 +557,7 @@ for j_cond = 1:nCond
 
     for k = 1:nCell
         for w = 1:N_Window
+            %reducimos una dimesion (de condicion)
             EPR_stack(k, w, :) = EPRx_cell_w{j_cond, k, w};
         end
     end
@@ -527,7 +565,7 @@ for j_cond = 1:nCond
     % Promedio sobre células → tamaño: N_Window × nBins_k
     EPRx_mean_cond{j_cond} = squeeze(mean(EPR_stack, 1, 'omitnan'));
 end
-
+end
 % --- Gráfica de mapa de calor de EPR local promedio por condición ---
 for j_cond = 1:nCond
     figure('Color', 'w');
@@ -540,12 +578,17 @@ for j_cond = 1:nCond
     colormap(turbo);
 end
 %% ======= EPR total por ventana a partir del mapa local =======
+for f=1:1
 EPR_total_cond = cell(nCond, 1);
 
 for j_cond = 1:nCond
     % dx propio de la condición (grids pueden tener distinto espaciado)
     dx_bin_size               = mean(diff(xmid_cond_w.(subVars{j_cond})));
+    %EPRx_mean_cond es un vector (N_windows x Nbins). Al sumar en la
+    %dimension de las columnas, colapsamos los bins y nos da un vector de
+    %dimension N_windows. 
     EPR_total_cond{j_cond}    = sum(EPRx_mean_cond{j_cond}, 2, 'omitnan') * dx_bin_size;
+end
 end
 
 % --- Gráfica de EPR total vs tiempo ---

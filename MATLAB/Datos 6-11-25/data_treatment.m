@@ -1,5 +1,9 @@
 
 clc
+
+
+cleanOutliers = true;
+
 Anisotropy=table(Anisotropy_Living,Anisotropy_Fixed);
 MSD=table(MSD_Living,MSD_Fixed);
 %We identify all the conditions (Fixed, Licing, FCCp, etc)
@@ -51,30 +55,27 @@ for i= 1:numel(conditions_Anisotropy)
     subTables = cell(1,cells);
     for k = 1:cells
         subTables{k} = celulas{k};
-
-    %% Quitamos los outlayers de los datos. 
-        % Crear la subtabla de la célula k
         subTables{k}.Properties.VariableNames = variables;
+    
+        %% Quitamos los outlayers de los datos.
         
-        % Señal de interés
-        y = subTables{k}.Mean;  
     
-        % --- Detección local de outliers (Hampel / movmedian) + relleno ---
-        win = 9;                        % ventana impar; ajusta según tu serie
-        thr = 3;                        % factor de umbral (≈3 MAD locales)
+        if cleanOutliers
+            % Señal de interés
+            y = subTables{k}.Mean;
     
-        % Rellenar outliers y obtener máscara lógica
-        [yClean, isOutlier] = filloutliers(y, "linear", ...
-                                          "movmedian", win, ...
-                                          "ThresholdFactor", thr);
+            % --- Detección local de outliers (Hampel / movmedian) + relleno ---
+            win = 9;    % ventana impar; ajusta según tu serie
+            thr = 3;    % factor de umbral (≈3 MAD locales)
     
-        % Guardar resultados en la tabla
-        subTables{k}.Mean_isOutlier_local = isOutlier;
-        subTables{k}.Mean_clean           = yClean;
+            [yClean, isOutlier] = filloutliers(y, "linear", ...
+                                              "movmedian", win, ...
+                                              "ThresholdFactor", thr);
     
-        % Si SOLO quieres la señal limpia, puedes sobreescribir Mean:
-        subTables{k}.Mean = yClean;
-       
+            subTables{k}.Mean_isOutlier_local = isOutlier;
+            subTables{k}.Mean_clean           = yClean;
+            subTables{k}.Mean                 = yClean;
+        end
     end
     % Convertir a tabla con nombres de variables por celda
     Tcells = cell2table(subTables, 'VariableNames', numCelulas);
@@ -129,32 +130,28 @@ for i= 1:numel(conditions_MSD)
 
     %Loop to split tables per cell and store them. 
     for k = 1:cells
-
-        subTables{k} = celulas{k};
-        % Crear la subtabla de la célula k
         subTables{k} = T(:, 1:numel(variables));
         subTables{k}.Properties.VariableNames = variables;
     
-        % Señal de interés
-        y = subTables{k}.Mean;          % asumimos columna numérica
+        %% Quitamos los outlayers de los datos.
+      
+        if cleanOutliers
+            % Señal de interés
+            y = subTables{k}.Mean;
     
-        % --- Detección local de outliers (Hampel / movmedian) + relleno ---
-        win = 9;                        % ventana impar; ajusta según tu serie
-        thr = 3;                        % factor de umbral (≈3 MAD locales)
+            % --- Detección local de outliers (Hampel / movmedian) + relleno ---
+            win = 9;    % ventana impar; ajusta según tu serie
+            thr = 3;    % factor de umbral (≈3 MAD locales)
     
-        % Rellenar outliers y obtener máscara lógica
-        [yClean, isOutlier] = filloutliers(y, "linear", ...
-                                          "movmedian", win, ...
-                                          "ThresholdFactor", thr);
+            [yClean, isOutlier] = filloutliers(y, "linear", ...
+                                              "movmedian", win, ...
+                                              "ThresholdFactor", thr);
     
-        % Guardar resultados en la tabla
-        subTables{k}.Mean_isOutlier_local = isOutlier;
-        subTables{k}.Mean_clean           = yClean;
+            subTables{k}.Mean_isOutlier_local = isOutlier;
+            subTables{k}.Mean_clean           = yClean;
+            subTables{k}.Mean                 = yClean;
+        end
     
-        % Si SOLO quieres la señal limpia, puedes sobreescribir Mean:
-        subTables{k}.Mean = yClean;
-    
-        % Seguir descartando las columnas usadas en T (como en tu código original)
         T(:, 1:numel(variables)) = [];
     end
     %Cells with the names of the future tables. It goes like

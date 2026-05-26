@@ -107,32 +107,29 @@ function histogramas(data)
 % Section 4 — Figure 2: Per-cell mean KDE curves for each top-level metric
 % -------------------------------------------------------------------------
 
-    for j = 1:numel(topFields)
-
-        figure
-        hold on
-
-        for k = 1:numel(subVars)
-
-            % Compute per-cell mean and aggregate
-            allMeans = zeros(1, numel(cellFields{k}));
-            for i = 1:numel(cellFields{k})
-                dataToPlot  = celulas{j, k}.(cellFields{k}{i}){:}.Mean;
-                allMeans(i) = mean(dataToPlot);
-            end
-
-            % Compute KDE (requires at least 2 points)
-            if numel(allMeans) > 1
-                [f, xi] = ksdensity(allMeans, 'NumPoints', nPoints);
-                fill(xi, f, colors(k,:), 'FaceAlpha', 0.15, 'EdgeColor', 'none');
-                plot(xi, f, 'Color', colors(k,:), 'LineWidth', 2);
-            else
-                % Fallback: single point — draw a vertical line
-                xline(allMeans, 'Color', colors(k,:), 'LineWidth', 2, ...
-                      'Label', subVars{k}, 'Interpreter', 'none');
-            end
-
+for j = 1:numel(topFields)
+    figure
+    hold on
+    for k = 1:numel(subVars)
+        allMeans = zeros(1, numel(cellFields{k}));
+        for i = 1:numel(cellFields{k})
+            dataToPlot  = celulas{j, k}.(cellFields{k}{i}){:}.Mean;
+            allMeans(i) = mean(dataToPlot);
         end
+
+        if numel(allMeans) > 1
+            [f, xi] = ksdensity(allMeans, 'NumPoints', nPoints);
+            fill(xi, f, colors(k,:), 'FaceAlpha', 0.15, 'EdgeColor', 'none');
+            plot(xi, f, 'Color', colors(k,:), 'LineWidth', 2);
+            swarmchart(allMeans, ...
+                       repmat(-max(f)*0.10, size(allMeans)), ...
+                       40, colors(k,:), 'filled', ...
+                       'XJitter', 'none', ...
+                       'MarkerFaceAlpha', 0.7);
+        end
+    end
+        yl = ylim;
+        ylim([yl(1) - abs(yl(2))*0.15, yl(2)]);
 
         title(['KDE of ', topFields{j}, ' (PDF) — per-cell means']);
         xlabel(topFields{j});

@@ -15,13 +15,13 @@
 *   └─ ...
 *
 *   /datos/backgrounds/
-*   ├─ Single_Cell_fixed_20points_BG_1.tif
-*   ├─ Single_Cell_fixed_20points_BG_2.tif
-*   ├─ Single_Cell_fixed_20points_BG_3.tif
+*   ├─ Single_Cell_fixed_20pointsBG_1.tif
+*   ├─ Single_Cell_fixed_20pointsBG_2.tif
+*   ├─ Single_Cell_fixed_20pointsBG_3.tif
 *   └─ ...
 *
-* El script busca archivos que contengan "_BG_" en la carpeta de backgrounds
-* Extrae el número después de "_BG_" y lo usa para restar al frame correspondiente
+* El script busca archivos que contengan "BG_" en la carpeta de backgrounds
+* Extrae el número después de "BG_" y lo usa para restar al frame correspondiente
 */
 
 run("Close All");
@@ -59,7 +59,7 @@ print("");
 // ----------------------------------------
 bgFileList = getFileList(bgDir);
 
-// Filter: solo archivos BG (que contengan "_BG_")
+// Filter: solo archivos BG (que contengan "BG_")
 bgFiles = newArray();
 
 for (i = 0; i < bgFileList.length; i++) {
@@ -71,8 +71,8 @@ for (i = 0; i < bgFileList.length; i++) {
     // Skip files that are not images
     if (!matches(fileName, ".*\\.(tif|tiff|lsm|png|jpg)$")) continue;
     
-    // Keep only BG files (contain "_BG_")
-    if (indexOf(fileName, "_BG_") >= 0) {
+    // Keep only BG files (contain "BG_")
+    if (indexOf(fileName, "BG_") >= 0) {
         bgFiles = Array.concat(bgFiles, fileName);
     }
 }
@@ -103,7 +103,7 @@ for (i = 0; i < cellFileList.length; i++) {
     if (!matches(fileName, ".*\\.(tif|tiff|lsm|png|jpg)$")) continue;
     
     // Skip BG files (they should be in BG folder, but just in case)
-    if (indexOf(fileName, "_BG_") >= 0) continue;
+    if (indexOf(fileName, "BG_") >= 0) continue;
     
     cellFiles = Array.concat(cellFiles, fileName);
 }
@@ -125,9 +125,9 @@ bgMap = newArray();
 for (i = 0; i < bgFiles.length; i++) {
     bgFileName = bgFiles[i];
     
-    // Extract frame number from "_BG_X.tif"
-    // Pattern: BG_ANYTHING_NUMBER.tif
-    bgIdx = indexOf(bgFileName, "_BG_");
+    // Extract frame number from "BG_X.tif"
+    // Pattern: BGANYTHING_NUMBER.tif
+    bgIdx = indexOf(bgFileName, "BG_");
     
     if (bgIdx >= 0) {
         bgTokens = split(bgFileName, "_.");

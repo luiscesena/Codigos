@@ -1,18 +1,19 @@
-// Parallel_msd.ijm
 run("Close All");
 run("Collect Garbage");
 setBatchMode(true);
 
-// === Argumentos ===
+// ============================
+// Argumentos: cellDir,jStart,jEnd
+// ============================
 args = getArgument();
 argParts = split(args, ",");
 
 if (lengthOf(argParts) < 3)
-    exit("Argumentos insuficientes. Se espera: cellDir,jMin,jMax");
+    exit("Se esperan 3 argumentos: cellDir,jStart,jEnd");
 
 cellDir = argParts[0];
-jMin = parseInt(argParts[1]);
-jMax = parseInt(argParts[2]);
+jStart  = parseInt(argParts[1]);
+jEnd    = parseInt(argParts[2]);
 
 if (cellDir == "")
     exit("No se recibió carpeta de célula.");
@@ -21,9 +22,7 @@ cellDir = replace(cellDir, "\\", "/");
 if (!endsWith(cellDir, "/"))
     cellDir = cellDir + "/";
 
-j = jMin;
-
-// === Nombre de la célula ===
+// Nombre de la célula
 tmpPath = cellDir;
 if (endsWith(tmpPath, "/"))
     tmpPath = substring(tmpPath, 0, lengthOf(tmpPath)-1);
@@ -31,54 +30,20 @@ if (endsWith(tmpPath, "/"))
 pathParts = split(tmpPath, "/");
 cellName = pathParts[lengthOf(pathParts)-1];
 
-// === padZero ===
 function padZero(n) {
-    if (n < 10) return "000" + n;
-    else if (n < 100) return "00" + n;
-    else if (n < 1000) return "0" + n;
-    else return "" + n;
+    if (n < 10)
+        return "000" + n;
+    else if (n < 100)
+        return "00" + n;
+    else if (n < 1000)
+        return "0" + n;
+    else
+        return "" + n;
 }
 
-// === Ordenación ===
-function swap(arr, a, b) {
-    tmp = arr[a];
-    arr[a] = arr[b];
-    arr[b] = tmp;
-}
-
-function partition(arr, left, right) {
-    pivot = fileFrames[arr[floor((left + right) / 2)]];
-    i = left;
-    j2 = right;
-    while (i <= j2) {
-        while (fileFrames[arr[i]] < pivot) i++;
-        while (fileFrames[arr[j2]] > pivot) j2--;
-        if (i <= j2) {
-            swap(arr, i, j2);
-            i++;
-            j2--;
-        }
-    }
-    return i;
-}
-
-function quicksort(arr, left, right) {
-    if (left >= right) return;
-    index = partition(arr, left, right);
-    if (left < index - 1) quicksort(arr, left, index - 1);
-    if (index < right) quicksort(arr, index, right);
-}
-
-// === Carpetas ===
-averagesDir = cellDir + "Averages/";
-if (!File.exists(averagesDir))
-    File.makeDirectory(averagesDir);
-
-outDir = cellDir + "j" + j + "/";
-if (!File.exists(outDir))
-    File.makeDirectory(outDir);
-
-// === Leer TIFFs de la célula ===
+// ============================
+// Leer TIFFs
+// ============================
 list = getFileList(cellDir);
 fileNames  = newArray(list.length);
 fileFrames = newArray(list.length);
@@ -102,21 +67,47 @@ for (i = 0; i < list.length; i++) {
     }
 
     if (!isNaN(frame) && frame != -1) {
-        fileNames[validCount] = name;
+        fileNames[validCount]  = name;
         fileFrames[validCount] = frame;
         validCount++;
     }
 }
 
-print("Cell: " + cellName);
-print("Frames válidos: " + validCount);
-print("Procesando j = " + j);
-
 if (validCount == 0)
     exit("No se detectaron archivos TIFF válidos en " + cellDir);
 
-if (validCount <= j)
-    exit("No hay suficientes frames para j=" + j + " en " + cellName);
+// ============================
+// Ordenar por frame real
+// ============================
+function swap(arr, a, b) {
+    tmp = arr[a];
+    arr[a] = arr[b];
+    arr[b] = tmp;
+}
+
+function partition(arr, left, right) {
+    pivot = fileFrames[arr[floor((left + right) / 2)]];
+    i = left;
+    j2 = right;
+
+    while (i <= j2) {
+        while (fileFrames[arr[i]] < pivot) i++;
+        while (fileFrames[arr[j2]] > pivot) j2--;
+        if (i <= j2) {
+            swap(arr, i, j2);
+            i++;
+            j2--;
+        }
+    }
+    return i;
+}
+
+function quicksort(arr, left, right) {
+    if (left >= right) return;
+    index = partition(arr, left, right);
+    if (left < index - 1) quicksort(arr, left, index - 1);
+    if (index < right) quicksort(arr, index, right);
+}
 
 indices = newArray(validCount);
 for (i = 0; i < validCount; i++)
@@ -125,68 +116,88 @@ for (i = 0; i < validCount; i++)
 if (validCount > 1)
     quicksort(indices, 0, validCount - 1);
 
-// === Generar diferencias al cuadrado ===
-for (f = 0; f < validCount - j; f++) {
-    open(cellDir + fileNames[indices[f]]);
-    rename("A");
+// ============================
+// Carpetas de salida
+// ============================
+averagesDir = cellDir + "Averages/";
+if (!File.exists(averagesDir))
+    File.makeDirectory(averagesDir);
 
-    open(cellDir + fileNames[indices[f + j]]);
-    rename("B");
+print("Cell=" + cellName + " | jStart=" + jStart + " | jEnd=" + jEnd + " | frames=" + validCount);
 
-    imageCalculator("Subtract create 32-bit", "A", "B");
-    run("Square");
+// ============================
+// Procesar rango de j
+// ============================
+for (j = jStart; j <= jEnd; j++) {
 
-    outName = cellName + "_frame" + fileFrames[indices[f]] + "_vs_" + fileFrames[indices[f + j]] + ".tif";
-    saveAs("Tiff", outDir + outName);
-
-    close();
-    close("A");
-    close("B");
-
-    if (f % 100 == 0)
-        run("Collect Garbage");
-}
-
-// === Leer TIFFs generados ===
-seqList = getFileList(outDir);
-tifCount = 0;
-
-for (q = 0; q < seqList.length; q++) {
-    if (endsWith(seqList[q], ".tif") || endsWith(seqList[q], ".tiff"))
-        tifCount++;
-}
-
-print("TIFFs generados en j" + j + ": " + tifCount);
-
-if (tifCount == 0)
-    exit("No se generaron imágenes para j=" + j);
-
-// === Abrir todas las imágenes generadas ===
-for (q = 0; q < seqList.length; q++) {
-    if (endsWith(seqList[q], ".tif") || endsWith(seqList[q], ".tiff")) {
-        open(outDir + seqList[q]);
+    if (j > floor(validCount / 2)) {
+        print("Saltando j=" + j + " porque supera floor(nFrames/2)");
+        continue;
     }
+
+    outDir = cellDir + "j" + j + "/";
+    if (!File.exists(outDir))
+        File.makeDirectory(outDir);
+
+    print("Procesando " + cellName + " con j=" + j);
+
+    for (f = 0; f < validCount - j; f++) {
+        open(cellDir + fileNames[indices[f]]);
+        rename("A");
+
+        open(cellDir + fileNames[indices[f + j]]);
+        rename("B");
+
+        imageCalculator("Subtract create 32-bit", "A", "B");
+        run("Square");
+
+        outName = cellName + "_frame" + fileFrames[indices[f]] + "_vs_" + fileFrames[indices[f + j]] + ".tif";
+        saveAs("Tiff", outDir + outName);
+
+        close();
+        close("A");
+        close("B");
+
+        if (f % 100 == 0)
+            run("Collect Garbage");
+    }
+
+    // Leer resultados generados para este j
+    seqList = getFileList(outDir);
+    tifCount = 0;
+
+    for (q = 0; q < seqList.length; q++) {
+        if (endsWith(seqList[q], ".tif") || endsWith(seqList[q], ".tiff"))
+            tifCount++;
+    }
+
+    if (tifCount == 0) {
+        print("No se generaron imágenes para j=" + j);
+        continue;
+    }
+
+    // Abrir todas
+    for (q = 0; q < seqList.length; q++) {
+        if (endsWith(seqList[q], ".tif") || endsWith(seqList[q], ".tiff"))
+            open(outDir + seqList[q]);
+    }
+
+    if (nImages == 0) {
+        print("No se pudieron abrir imágenes para j=" + j);
+        continue;
+    }
+
+    run("Images to Stack", "name=stack title=[] use");
+    run("Z Project...", "projection=[Average Intensity]");
+
+    avgOutName = cellName + "_DiffSquared_Average_j" + padZero(j) + ".tif";
+    savePath = averagesDir + avgOutName;
+    saveAs("Tiff", savePath);
+
+    run("Close All");
+    setBatchMode(true);
 }
-
-if (nImages == 0)
-    exit("No se pudieron abrir imágenes en outDir para j=" + j);
-
-print("Imágenes abiertas para stack: " + nImages);
-
-// === Convertir imágenes abiertas a stack ===
-run("Images to Stack", "name=stack title=[] use");
-
-// === Promedio ===
-run("Z Project...", "projection=[Average Intensity]");
-
-// === Guardar promedio ===
-avgOutName = cellName + "_DiffSquared_Average_j" + padZero(j) + ".tif";
-savePath = averagesDir + avgOutName;
-
-print("Guardando promedio en: " + savePath);
-saveAs("Tiff", savePath);
 
 run("Close All");
 setBatchMode(false);
-
-print("=== FINALIZADO " + cellName + " | j=" + j + " ===");
+print("=== FINALIZADO " + cellName + " | j=" + jStart + ":" + jEnd + " ===");

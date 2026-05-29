@@ -1,22 +1,4 @@
-%% run_fiji_msd_rootfolder.m
-% Ejecuta Fiji en paralelo por:
-%   (carpeta de célula) x (bloque de j)
-%
-% Requiere la macro:
-%   msd_range_singlefolder.ijm
-%
-% Estructura esperada:
-%   Root/
-%     Cell1/
-%       *.tif
-%     Cell2/
-%       *.tif
-%     Cell3/
-%       *.tif
-%
-% Cada tarea lanza:
-%   Fiji --headless --run macro "cellDir,jMin,jMax"
-
+%% msdParalelo_jBatches.m
 clear; clc;
 
 %% 1) Rutas
@@ -38,17 +20,16 @@ end
 
 %% 3) Configuración
 processAllCells = true;
-manualCellNames = {'Cell 1'};
-jStart = 1;
-jEnd   = 10;
-jValues = (jStart:jEnd)';
-jRanges = [jValues jValues];
+manualCellNames = {'Cell1'};
+
+jBatchSize = 25;   % tamaño del bloque de j, elegido manualmente
 numWorkers = 4;
 
 %% 4) Verificaciones
 if ~isfile(fiji_exe)
     error('No se encontró Fiji en: %s', fiji_exe);
 end
+
 if ~isfile(macro)
     error('No se encontró la macro en: %s', macro);
 end
@@ -88,31 +69,49 @@ else
     cellFolders = manualCellNames;
 end
 
-nCells  = numel(cellFolders);
-nRanges = size(jRanges, 1);
-nTasks  = nCells * nRanges;
+%% 7) Construir tareas por bloques de j
+taskCellFolder = {};
+taskCellDir    = {};
+taskJStart     = [];
+taskJEnd       = [];
 
-fprintf('Se procesarán %d células y %d bloques de j (%d tareas en total).\n', ...
-    nCells, nRanges, nTasks);
-
-%% 7) Construir lista de tareas
-taskCellFolder = strings(nTasks,1);
-taskCellDir    = strings(nTasks,1);
-taskJMin       = zeros(nTasks,1);
-taskJMax       = zeros(nTasks,1);
-
-idx = 1;
-for c = 1:nCells
+for c = 1:numel(cellFolders)
     cellFolder = cellFolders{c};
     cellDir = [rootDir cellFolder '/'];
 
-    for r = 1:nRanges
-        taskCellFolder(idx) = string(cellFolder);
-        taskCellDir(idx)    = string(cellDir);
-        taskJMin(idx)       = jRanges(r,1);
-        taskJMax(idx)       = jRanges(r,2);
-        idx = idx + 1;
+    tifFiles1 = dir([cellDir '*.tif']);
+    tifFiles2 = dir([cellDir '*.tiff']);
+    nFrames = numel(tifFiles1) + numel(tifFiles2);
+
+    if nFrames == 0
+        warning('No hay TIFFs en %s. Se omite.', cellFolder);
+        continue;
     end
+
+    maxJ = 300;%floor(nFrames / 2);
+
+    jStarts = 1:jBatchSize:maxJ;
+    jEnds   = min(jStarts + jBatchSize - 1, maxJ);
+
+    for b = 1:numel(jStarts)
+        taskCellFolder{end+1,1} = cellFolder;
+        taskCellDir{end+1,1}    = cellDir;
+        taskJStart(end+1,1)     = jStarts(b);
+        taskJEnd(end+1,1)       = jEnds(b);
+    end
+end
+
+nTasks = numel(taskJStart);
+
+fprintf('Se procesarán %d tareas.\n', nTasks);
+
+for t = 1:nTasks
+    fprintf('Task %d: %s | j=%d:%d\n', ...
+        t, taskCellFolder{t}, taskJStart(t), taskJEnd(t));
+end
+
+if nTasks == 0
+    error('No hay tareas para ejecutar.');
 end
 
 %% 8) Pool paralelo
@@ -125,16 +124,16 @@ elseif pool.NumWorkers ~= numWorkers
     parpool('local', numWorkers);
 end
 
-%% 9) Ejecutar Fiji
+%% 9) Ejecutar Fiji en paralelo
 status_all = zeros(nTasks,1);
 output_all = strings(nTasks,1);
 
 parfor t = 1:nTasks
-    cellDir = char(taskCellDir(t));
-    jMin = taskJMin(t);
-    jMax = taskJMax(t);
+    cellDir = char(taskCellDir{t});
+    jStart = taskJStart(t);
+    jEnd   = taskJEnd(t);
 
-    arg = sprintf('%s,%d,%d', cellDir, jMin, jMax);
+    arg = sprintf('%s,%d,%d', cellDir, jStart, jEnd);
 
     cmd = sprintf('"%s" --headless -macro "%s" "%s"', ...
         fiji_exe, macro, arg);
@@ -151,10 +150,10 @@ disp('================ RESULTADOS ================')
 for t = 1:nTasks
     if status_all(t) == 0
         fprintf('%s | j=%d:%d --> OK\n', ...
-            taskCellFolder(t), taskJMin(t), taskJMax(t));
+            taskCellFolder{t}, taskJStart(t), taskJEnd(t));
     else
         fprintf('%s | j=%d:%d --> ERROR\n', ...
-            taskCellFolder(t), taskJMin(t), taskJMax(t));
+            taskCellFolder{t}, taskJStart(t), taskJEnd(t));
         fprintf('%s\n', output_all(t));
     end
 end
@@ -162,7 +161,7 @@ end
 %% 11) Resumen
 disp(' ');
 disp('================ RESUMEN DE SALIDA ================')
-for c = 1:nCells
+for c = 1:numel(cellFolders)
     cellFolder = cellFolders{c};
     avgDir = [rootDir cellFolder '/Averages'];
 

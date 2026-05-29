@@ -6,13 +6,13 @@ cleanOutliers = true;
 
 Anisotropy=table(Anisotropy_Living,Anisotropy_Fixed);
 MSD=table(MSD_Living,MSD_Fixed);
-%We identify all the conditions (Fixed, Licing, FCCp, etc)
+%We identify all the conditions (Fixed, Living, FCCp, etc)
 conditions_Anisotropy=Anisotropy.Properties.VariableNames;
 conditions_MSD=MSD.Properties.VariableNames;
 %All the variables Fiji gives us. IMPORTANT TO MODIFY IF NEEDED.
 variables= ["Frame","Area","Mean","StdDev","Min","Max","Median","Skew","Kurt"];
 
-%We initialize the structure data to store al the data
+%We initialize the structure data to store all the data
 data=struct;
 
 %This loop ensures we go trough all the conditions no matter how many
@@ -69,7 +69,7 @@ for i= 1:numel(conditions_Anisotropy)
             thr = 3;    % factor de umbral (≈3 MAD locales)
     
             [yClean, isOutlier] = filloutliers(y, "linear", ...
-                                              "movmedian", win, ...
+                                              "median", win, ...
                                               "ThresholdFactor", thr);
     
             subTables{k}.Mean_isOutlier_local = isOutlier;
@@ -144,7 +144,7 @@ for i= 1:numel(conditions_MSD)
             thr = 3;    % factor de umbral (≈3 MAD locales)
     
             [yClean, isOutlier] = filloutliers(y, "linear", ...
-                                              "movmedian", win, ...
+                                              "median", win, ...
                                               "ThresholdFactor", thr);
     
             subTables{k}.Mean_isOutlier_local = isOutlier;

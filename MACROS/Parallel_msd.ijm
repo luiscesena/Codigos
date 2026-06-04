@@ -51,6 +51,56 @@ function closeAllResidualWindows() {
     }
 }
 
+function extractCellNumber(name) {
+    lower = toLowerCase(name);
+    searchFrom = 0;
+
+    while (searchFrom < lengthOf(lower)) {
+        idx = indexOf(lower, "cell", searchFrom);
+        if (idx == -1) break;
+
+        nextPos = idx + 4;
+        if (nextPos < lengthOf(lower)) {
+            ch = substring(lower, nextPos, nextPos + 1);
+            if (matches(ch, "[0-9]")) {
+                numStr = "";
+                for (p = nextPos; p < lengthOf(lower); p++) {
+                    c = substring(lower, p, p + 1);
+                    if (matches(c, "[0-9]"))
+                        numStr = numStr + c;
+                    else
+                        break;
+                }
+                if (numStr != "") return parseInt(numStr);
+            }
+        }
+        searchFrom = idx + 1;
+    }
+
+    return -1;
+}
+
+function extractLastNumberBeforeExtension(name) {
+    base = replace(name, ".tiff", "");
+    base = replace(base, ".tif", "");
+
+    numStr = "";
+    started = 0;
+
+    for (p = lengthOf(base) - 1; p >= 0; p--) {
+        ch = substring(base, p, p + 1);
+        if (matches(ch, "[0-9]")) {
+            numStr = ch + numStr;
+            started = 1;
+        } else {
+            if (started == 1) break;
+        }
+    }
+
+    if (numStr == "") return -1;
+    return parseInt(numStr);
+}
+
 run("Close All");
 run("Collect Garbage");
 setBatchMode(true);
@@ -58,12 +108,13 @@ setBatchMode(true);
 arg = getArgument();
 if (arg == "") exit("No se recibieron argumentos.");
 
-// Formato: inputDir|jStart|jEnd|keepDiffs
 parts = split(arg, "|");
-if (lengthOf(parts) < 4) exit("Se esperaban 4 argumentos: inputDir|jStart|jEnd|keepDiffs");
+if (lengthOf(parts) < 4)
+    exit("Se esperaban 4 argumentos: inputDir|jStart|jEnd|keepDiffs");
 
 inputDir = parts[0];
-if (!endsWith(inputDir, "/") && !endsWith(inputDir, "\\")) inputDir = inputDir + File.separator;
+if (!endsWith(inputDir, "/") && !endsWith(inputDir, "\\"))
+    inputDir = inputDir + File.separator;
 
 jStart = parseInt(parts[1]);
 jEnd = parseInt(parts[2]);
@@ -72,6 +123,9 @@ keepDiffs = parseInt(parts[3]);
 if (isNaN(jStart) || isNaN(jEnd) || jStart < 1 || jEnd < jStart)
     exit("Rango de j inválido.");
 if (isNaN(keepDiffs)) keepDiffs = 0;
+
+// Ajusta esto según memoria/disco
+chunkSize = 10;
 
 list = getFileList(inputDir);
 fileNames = newArray(lengthOf(list));
@@ -83,28 +137,13 @@ for (i = 0; i < lengthOf(list); i++) {
     name = list[i];
     if (!(endsWith(name, ".tif") || endsWith(name, ".tiff"))) continue;
 
-    tokens = split(name, "_.");
-    cell = -1;
-    frame = -1;
+    cell = extractCellNumber(name);
+    frame = extractLastNumberBeforeExtension(name);
 
-    for (t = 0; t < lengthOf(tokens); t++) {
-        tokenLower = toLowerCase(tokens[t]);
-        if (indexOf(tokenLower, "cell") != -1 && tokenLower != "cells") {
-            numPart = replace(tokenLower, "cell", "");
-            candidateCell = parseInt(numPart);
-            if (!isNaN(candidateCell)) cell = candidateCell;
-        }
+    if (cell == -1 || frame == -1 || isNaN(cell) || isNaN(frame)) {
+        print("Ignorado: " + name);
+        continue;
     }
-
-    for (t = lengthOf(tokens) - 1; t >= 0; t--) {
-        val = parseInt(tokens[t]);
-        if (!isNaN(val)) {
-            frame = val;
-            break;
-        }
-    }
-
-    if (cell == -1 || isNaN(frame)) continue;
 
     fileNames[validCount] = name;
     fileCells[validCount] = cell;
@@ -112,7 +151,10 @@ for (i = 0; i < lengthOf(list); i++) {
     validCount++;
 }
 
-if (validCount == 0) exit("No se detectaron archivos válidos en " + inputDir);
+print("Archivos válidos detectados: " + validCount);
+
+if (validCount == 0)
+    exit("No se detectaron archivos válidos en " + inputDir);
 
 uniqueCells = newArray();
 for (i = 0; i < validCount; i++) {
@@ -132,73 +174,197 @@ for (u = 0; u < lengthOf(uniqueCells); u++) {
     indices = newArray();
 
     for (i = 0; i < validCount; i++) {
-        if (fileCells[i] == cellNum) indices = Array.concat(indices, i);
+        if (fileCells[i] == cellNum)
+            indices = Array.concat(indices, i);
     }
 
-    if (lengthOf(indices) > 1) quicksort(indices, 0, lengthOf(indices) - 1);
+    if (lengthOf(indices) > 1)
+        quicksort(indices, 0, lengthOf(indices) - 1);
+
+    print("Procesando cell " + cellNum + " con " + lengthOf(indices) + " frames.");
 
     for (j = jStart; j <= jEnd; j++) {
         outDir = inputDir + "j" + j + File.separator;
         if (!File.exists(outDir)) File.makeDirectory(outDir);
 
-        diffList = newArray();
+        nPairs = lengthOf(indices) - j;
+        if (nPairs <= 0) continue;
 
-        for (f = 0; f < lengthOf(indices) - j; f++) {
-            idxA = indices[f];
-            idxB = indices[f + j];
+        blockMeans = newArray();
+        blockCounts = newArray();
+        blockIdx = 0;
 
-            pathA = inputDir + fileNames[idxA];
-            pathB = inputDir + fileNames[idxB];
+        for (startF = 0; startF < nPairs; startF += chunkSize) {
+            endF = startF + chunkSize - 1;
+            if (endF >= nPairs) endF = nPairs - 1;
 
-            if (!File.exists(pathA) || !File.exists(pathB)) continue;
+            openTitles = newArray();
+            diskPaths = newArray();
 
-            open(pathA); rename("A");
-            open(pathB); rename("B");
+            for (f = startF; f <= endF; f++) {
+                idxA = indices[f];
+                idxB = indices[f + j];
 
-            imageCalculator("Subtract create 32-bit", "A", "B");
-            run("Square");
+                pathA = inputDir + fileNames[idxA];
+                pathB = inputDir + fileNames[idxB];
 
-            outName = "cell" + cellNum + "_frame" + fileFrames[idxA] + "_vs_" + fileFrames[idxB] + ".tif";
-            outPath = outDir + outName;
-            saveAs("Tiff", outPath);
-            diffList = Array.concat(diffList, outPath);
+                if (!File.exists(pathA) || !File.exists(pathB)) continue;
 
-            close();
-            closeIfOpen("A");
-            closeIfOpen("B");
+                open(pathA);
+                rename("A");
 
-            if (f % 50 == 0) run("Collect Garbage");
-        }
+                open(pathB);
+                rename("B");
 
-        if (lengthOf(diffList) > 0) {
-            // Abrir los diffs y crear stack
-            for (d = 0; d < lengthOf(diffList); d++) {
-                if (!File.exists(diffList[d])) continue;
-                open(diffList[d]);
+                imageCalculator("Subtract create 32-bit", "A", "B");
+                titles = getList("image.titles");
+                resultTitle = titles[lengthOf(titles) - 1];
+                selectWindow(resultTitle);
+                run("Square");
+
+                diffTitle = "Diff_c" + cellNum + "_j" + j + "_f" + f;
+                rename(diffTitle);
+
+                closeIfOpen("A");
+                closeIfOpen("B");
+
+                outName = "cell" + cellNum + "_frame" + fileFrames[idxA] + "_vs_" + fileFrames[idxB] + ".tif";
+                outPath = outDir + outName;
+
+                run("Duplicate...", "title=DiffSave");
+                selectWindow("DiffSave");
+                saveAs("Tiff", outPath);
+                close();
+
+                openTitles = Array.concat(openTitles, diffTitle);
+                diskPaths = Array.concat(diskPaths, outPath);
+
+                if (f % 25 == 0) run("Collect Garbage");
             }
 
-            run("Images to Stack", "name=Stack use");
+            localCount = lengthOf(openTitles);
+            print("Bloque cell " + cellNum + ", j=" + j + ", startF=" + startF + ", diffs=" + localCount);
 
-            run("Z Project...", "projection=[Average Intensity]");
-            avgOutPath = outDir + "cell" + cellNum + "_DiffSquared_Average_j" + padZero(j) + ".tif";
-            saveAs("Tiff", avgOutPath);
+            if (localCount == 1) {
+                selectWindow(openTitles[0]);
 
-            close();
-            if (isOpen("Stack")) {
-                selectWindow("Stack");
+                blockMeanPath = outDir + "blockMean_cell" + cellNum + "_j" + j + "_b" + blockIdx + ".tif";
+                run("Duplicate...", "title=BlockMeanSave");
+                selectWindow("BlockMeanSave");
+                saveAs("Tiff", blockMeanPath);
                 close();
+
+                closeIfOpen(openTitles[0]);
+
+                blockMeans = Array.concat(blockMeans, blockMeanPath);
+                blockCounts = Array.concat(blockCounts, 1);
+                blockIdx++;
+            } else if (localCount > 1) {
+                run("Images to Stack", "name=BlockStack use");
+                selectWindow("BlockStack");
+                run("Z Project...", "projection=[Average Intensity]");
+
+                projTitle = getTitle();
+                blockMeanPath = outDir + "blockMean_cell" + cellNum + "_j" + j + "_b" + blockIdx + ".tif";
+
+                run("Duplicate...", "title=BlockMeanSave");
+                selectWindow("BlockMeanSave");
+                saveAs("Tiff", blockMeanPath);
+                close();
+
+                closeIfOpen(projTitle);
+                closeIfOpen("BlockStack");
+
+                blockMeans = Array.concat(blockMeans, blockMeanPath);
+                blockCounts = Array.concat(blockCounts, localCount);
+                blockIdx++;
+            }
+
+            if (keepDiffs == 0) {
+                for (d = 0; d < lengthOf(diskPaths); d++) {
+                    if (File.exists(diskPaths[d])) File.delete(diskPaths[d]);
+                }
             }
 
             closeAllResidualWindows();
             run("Collect Garbage");
+        }
+
+        if (lengthOf(blockMeans) == 1) {
+            if (File.exists(blockMeans[0])) {
+                open(blockMeans[0]);
+                avgOutPath = outDir + "cell" + cellNum + "_DiffSquared_Average_j" + padZero(j) + ".tif";
+                saveAs("Tiff", avgOutPath);
+                close();
+            }
+        } else if (lengthOf(blockMeans) > 1) {
+            totalCount = 0;
+            for (b = 0; b < lengthOf(blockCounts); b++)
+                totalCount = totalCount + blockCounts[b];
+
+            weightedPaths = newArray();
+
+            for (b = 0; b < lengthOf(blockMeans); b++) {
+                if (!File.exists(blockMeans[b])) continue;
+
+                open(blockMeans[b]);
+                run("Multiply...", "value=" + blockCounts[b]);
+
+                wName = outDir + "w_block_c" + cellNum + "_j" + j + "_b" + b + ".tif";
+                run("Duplicate...", "title=WSave");
+                selectWindow("WSave");
+                saveAs("Tiff", wName);
+                close();
+                close();
+
+                weightedPaths = Array.concat(weightedPaths, wName);
+            }
+
+            if (lengthOf(weightedPaths) == 1) {
+                open(weightedPaths[0]);
+                run("Divide...", "value=" + totalCount);
+
+                avgOutPath = outDir + "cell" + cellNum + "_DiffSquared_Average_j" + padZero(j) + ".tif";
+                run("Duplicate...", "title=AvgSave");
+                selectWindow("AvgSave");
+                saveAs("Tiff", avgOutPath);
+                close();
+                close();
+
+            } else if (lengthOf(weightedPaths) > 1) {
+                for (b = 0; b < lengthOf(weightedPaths); b++) {
+                    if (File.exists(weightedPaths[b])) open(weightedPaths[b]);
+                }
+
+                run("Images to Stack", "name=WStack use");
+                selectWindow("WStack");
+                run("Z Project...", "projection=[Sum Slices]");
+                run("Divide...", "value=" + totalCount);
+
+                avgOutPath = outDir + "cell" + cellNum + "_DiffSquared_Average_j" + padZero(j) + ".tif";
+                run("Duplicate...", "title=AvgSave");
+                selectWindow("AvgSave");
+                saveAs("Tiff", avgOutPath);
+                close();
+
+                projTitle2 = getTitle();
+                closeIfOpen(projTitle2);
+                closeIfOpen("WStack");
+            }
 
             if (keepDiffs == 0) {
-                for (d = 0; d < lengthOf(diffList); d++) {
-                    p = diffList[d];
-                    if (File.exists(p)) File.delete(p);
+                for (b = 0; b < lengthOf(blockMeans); b++) {
+                    if (File.exists(blockMeans[b])) File.delete(blockMeans[b]);
+                }
+                for (b = 0; b < lengthOf(weightedPaths); b++) {
+                    if (File.exists(weightedPaths[b])) File.delete(weightedPaths[b]);
                 }
             }
         }
+
+        print("j=" + j + " completado.");
+        closeAllResidualWindows();
+        run("Collect Garbage");
     }
 }
 

@@ -4,8 +4,8 @@ clc
 
 cleanOutliers = true;
 
-Anisotropy=table(Anisotropy_Living,Anisotropy_Fixed);
-MSD=table(MSD_Living,MSD_Fixed);
+Anisotropy=table(Anisotropy_Living,Anisotropy_Fixed,Anisotropy_FCCP);
+MSD=table(MSD_Living,MSD_Fixed,MSD_FCCP);
 %We identify all the conditions (Fixed, Living, FCCp, etc)
 conditions_Anisotropy=Anisotropy.Properties.VariableNames;
 conditions_MSD=MSD.Properties.VariableNames;
@@ -40,6 +40,9 @@ for i= 1:numel(conditions_Anisotropy)
     %Presaved space for the individual tables per cell
     celulas=cell(1:cells);
 
+    % Construir una cell array con las subtablas
+    subTables = cell(1,cells);
+
     %Loop to split tables per cell and store them. 
     for k=1:cells
         celulas{k} = T(:, 1:numel(variables));
@@ -50,9 +53,6 @@ for i= 1:numel(conditions_Anisotropy)
     %"cell1,"cell2",...,"celln". Automatically detected by "cells" computed
     %previously. 
     numCelulas = cellstr("cell" + string(1:cells));
-
-    % Construir una cell array con las subtablas
-    subTables = cell(1,cells);
     for k = 1:cells
         subTables{k} = celulas{k};
         subTables{k}.Properties.VariableNames = variables;
@@ -100,7 +100,7 @@ assignin('base', char(varName), Tcells);
 
 end
 %% We Assign Fixed, Living, FCCP (if so) to a new Anisotropy Table
-Anisotropy=table(Fixed, Living);
+Anisotropy=table(Fixed, Living, FCCP);
 %%  Same process but for MSD 
    %This loop ensures we go trough all the conditions no matter how many
 for i= 1:numel(conditions_MSD)
@@ -109,6 +109,15 @@ for i= 1:numel(conditions_MSD)
     % "name" would be the condition (Anisotropy_Living, Anisotropy,Fixed)
     name=conditions_MSD{i};
     T=MSD.(name);%Anisotropy.Anisotropy_Living/Anisotropy_Fixed
+
+    %Total number of cells
+    cells=numel(T.Properties.VariableNames)/numel(variables);
+
+    %Presaved space for the individual tables per cell
+    celulas=cell(1:cells);
+
+    % Construir una cell array con las subtablas
+    subTables = cell(1,cells);
 %% We obtain the condition
 
     % In this loop we obtain the condition in a name to name a future table
@@ -122,11 +131,6 @@ for i= 1:numel(conditions_MSD)
     detectedCondition= suffixText; %Final variable with the condition. 
  %% We split the table into smaller tables in here. 
 
-    %Total number of cells
-    cells=numel(T.Properties.VariableNames)/numel(variables);
-
-    %Presaved space for the individual tables per cell
-    celulas=cell(1:cells);
 
     %Loop to split tables per cell and store them. 
     for k = 1:cells
@@ -179,7 +183,7 @@ assignin('base', char(varName), Tcells);
 
 end
 %% We assing Fixed, Living, FCCP (if so) to a new MSD table
-MSD=table(Fixed, Living);
+MSD=table(Fixed, Living, FCCP);
 
 %% Final asignation 
 data.Anisotropy=Anisotropy;

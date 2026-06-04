@@ -17,12 +17,12 @@ if rootDir(end) ~= '/'
 end
 
 %% 3) Configuración
-processAllCells = true;
+processAllCells = false;
 manualCellNames = {'Cell 1'};
-jMax = 10;
-numBatches = 3;
-numWorkers = 2;
-keepDiffs = 1;
+jMax = 600;
+numBatches = 100;
+numWorkers = 8;
+keepDiffs = 0;
 
 %% 4) Verificaciones
 if ~isfile(fiji_exe)
@@ -149,7 +149,7 @@ parfor t = 1:nTasks
 
     arg = sprintf('%s|%d|%d|%d', cellDir, jStart, jEnd, keepDiffs);
     cmd = sprintf('"%s" --headless -macro "%s" "%s"', ...
-        fiji_exe, macro, arg);
+    fiji_exe, macro, arg);
 
     [status, cmdout] = system(cmd);
     status_all(t) = status;
@@ -166,8 +166,9 @@ for t = 1:nTasks
     else
         fprintf('%s | j=%d:%d --> ERROR\n', ...
             taskCellFolder{t}, taskJStart(t), taskJEnd(t));
-        fprintf('%s\n', output_all(t));
     end
+
+    fprintf('--- LOG DE FIJI ---\n%s\n', output_all(t));
 end
 
 %% 12) Recopilar averages desde cada jX hacia Averages

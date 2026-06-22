@@ -1,0 +1,586 @@
+function T = fit_and_plot(data, varargin)
+% FIT_AND_PLOT  Ajusta y grafica datos por métrica/condición/célula.
+% Versión: MSD combinada (FIXED+LIVE) en una sola figura, con tabla de
+% parámetros (ecuación del fit, R^2 y CI) para cada célula.
+% Ahora la columna CI muestra el porcentaje del intervalo de confianza usado.
+%
+% Opciones:
+%   'Interactive' (default true)      - seleccionar columnas interactivamente
+%   'ExportCSV'   (default true)      - exportar tabla final a CSV
+%   'CSVfile'     (default '')        - ruta de archivo CSV (si se quiere evitar uiputfile)
+%   'SaveFitObjects' (default false)  - guardar objetos fit en la estructura
+%   'CIpercent'   (default 95)        - porcentaje del intervalo de confianza a usar (0-100)
+
+% ---------------- Parsear opciones ----------------
+p = inputParser;
+addParameter(p,'Interactive',true,@islogical);
+addParameter(p,'ExportCSV',true,@islogical);
+addParameter(p,'CSVfile','',@ischar);
+addParameter(p,'SaveFitObjects',false,@islogical);
+addParameter(p,'CIpercent',95,@(x)isnumeric(x) && isscalar(x) && x>0 && x<100);
+parse(p,varargin{:});
+doInteractive = p.Results.Interactive;
+doExport = p.Results.ExportCSV;
+csvFile = p.Results.CSVfile;
+saveFitObjects = p.Results.SaveFitObjects;
+CIpercent = p.Results.CIpercent;
+
+% Convertir CIpercent a alpha para confint: alpha = 1 - CI
+alphaCI = 1 - CIpercent/100;
+
+% ---------------- Configuración visual y parámetros ----------------
+cfg.markerSize = 36;
+cfg.markerAlpha = 0.9;
+cfg.fitLineWidth = 1.8;
+cfg.xDensePoints = 200;
+cfg.fixedBase = [0 0 1];
+cfg.liveBase  = [1 0 0];
+cfg.minI = 0.35; cfg.maxI = 1.0;
+cfg.lineWidth = 2.2;
+cfg.markerSizeLine = 7;
+cfg.legendFontSize = 12;
+cfg.tableColWidth = {100,140,220,80}; % ajustable
+
+% ---------------- Validaciones básicas ----------------
+if ~isstruct(data)
+    error('La entrada "data" debe ser una estructura con las métricas esperadas.');
+end
+
+% ---------------- Métricas y colMap (interactivo o por defecto) ----------------
+metrics = {'Anisotropy','MSD'};
+colMap = struct();
+if doInteractive
+    colMap = selectColumnsInteractive(data, metrics);
+else
+    for mi = 1:numel(metrics)
+        metricName = metrics{mi};
+        if ~isfield(data, metricName), continue; end
+        conditions = fieldnames(data.(metricName));
+        for ci = 1:numel(conditions)
+            condName = conditions{ci};
+            colMap.(metricName).(condName).xcol = 1;
+            colMap.(metricName).(condName).ycol = 2;
+        end
+    end
+end
+
+% ---------------- Preasignar allFits (opcional) ----------------
+totalCells = 0;
+for mi = 1:numel(metrics)
+    if ~isfield(data, metrics{mi}), continue; end
+    conds = fieldnames(data.(metrics{mi}));
+    for k = 1:numel(conds)
+        if isfield(data.(metrics{mi}).(conds{k}),'valores')
+            totalCells = totalCells + numel(fieldnames(data.(metrics{mi}).(conds{k}).valores));
+        end
+    end
+end
+if totalCells > 0
+    allFits(totalCells) = struct('metric','','condition','','cell','', 'a',NaN,'b',NaN,'R2',NaN, ...
+        'ci_lower',NaN(1,2),'ci_upper',NaN(1,2),'fitobject',[],'gof',[]);
+    entryIdx = 0;
+else
+    allFits = struct();
+    entryIdx = 0;
+end
+
+% ---------------- Dibujar figuras previas (mantener comportamiento) ----------------
+plot_metric_lines(data, 'Anisotropy', cfg, colMap);
+plot_metric_lines(data, 'MSD', cfg, colMap);
+plot_dual_scale(data, 'Anisotropy', cfg, colMap);
+plot_dual_scale(data, 'MSD', cfg, colMap);
+
+% ---------------- 3) Puntos + ajuste lineal por célula. MSD combinado ----------------
+conditions = {'FIXED','LIVE'};
+for mi = 1:numel(metrics)
+    metricName = metrics{mi};
+    
+    % Si es MSD, crear figura combinada y preparar variables
+    if strcmp(metricName, 'MSD')
+        figMSD = figure('Name','MSD - FIXED & LIVE (combined)', 'Units','normalized','Position',[0.15 0.15 0.7 0.7]);
+        axMSD = axes('Parent', figMSD, 'Position', [0.06 0.10 0.60 0.82]); hold(axMSD,'on'); grid(axMSD,'on');
+        title(axMSD, 'MSD - FIXED (azul) & LIVE (rojo) - todos los fits', 'Interpreter','none');
+        xlabel(axMSD,'n'); ylabel(axMSD, 'MSD');
+        % Preparar contenedor para filas de la tabla que irá en la figura MSD
+        msdTableRows = cell(0,5); % Condition, Cell, Equation, R^2, CIpercent
+    end
+    
+    for ci = 1:numel(conditions)
+        condName = conditions{ci};
+        % Validar existencia
+        if ~isfield(data, metricName) || ~isfield(data.(metricName), condName) ...
+                || ~isfield(data.(metricName).(condName), 'valores')
+            fprintf('No hay datos para %s.%s — se salta.\n', metricName, condName);
+            continue;
+        end
+        divided = data.(metricName).(condName).valores;
+        cellNames = fieldnames(divided);
+        nCells = numel(cellNames);
+        if nCells == 0, continue; end
+
+        % Para no-MSD: figura por condición; para MSD usar axMSD
+        if ~strcmp(metricName, 'MSD')
+            figTitle = sprintf('%s - %s', metricName, condName);
+            hFig = figure('Name', figTitle, 'Units','normalized','Position',[0.2 0.2 0.6 0.6]);
+            ax = axes('Parent', hFig, 'Position', [0.06 0.10 0.60 0.82]); hold(ax,'on'); grid(ax,'on');
+            title(ax, figTitle, 'Interpreter','none'); xlabel(ax,'n'); ylabel(ax, metricName);
+            % preparar filas para la tabla local (añadiremos CI como porcentaje)
+            localTableRows = cell(0,4); % Cell, Equation, R^2, CIpercent
+        else
+            ax = axMSD;
+            hFig = figMSD;
+        end
+
+        % Base color por condición
+        if contains(condName,'LIVE','IgnoreCase',true)
+            baseColor = cfg.liveBase;
+            markerShape = 's';
+        else
+            baseColor = cfg.fixedBase;
+            markerShape = 'o';
+        end
+
+        tableRows = cell(0,4); % Cell, Equation, R^2, CIpercent
+        for j = 1:nCells
+            cellField = cellNames{j};
+            ct = divided.(cellField);
+            if ~istable(ct) || width(ct) < 2
+                warning('Skipping %s %s: not a table or too few columns', condName, cellField);
+                continue;
+            end
+
+            % Validar colMap
+            if ~isfield(colMap, metricName) || ~isfield(colMap.(metricName), condName)
+                warning('No colMap para %s.%s — skipping %s', metricName, condName, cellField);
+                continue;
+            end
+            sel = colMap.(metricName).(condName);
+            if ~isnumeric(sel.xcol) || ~isnumeric(sel.ycol) || sel.xcol < 1 || sel.ycol < 1 || ...
+               sel.xcol > width(ct) || sel.ycol > width(ct)
+                warning('Column indices out of range for %s.%s cell %s. Skipping.', metricName, condName, cellField);
+                continue;
+            end
+
+            % Extraer y convertir
+            x_raw = ct{:, sel.xcol};
+            y_raw = ct{:, sel.ycol};
+            x = toDouble(x_raw); y = toDouble(y_raw);
+            if all(isnan(x)) && iscell(x_raw), x = str2double(strrep(string(x_raw(:)),',','.')); end
+            if all(isnan(y)) && iscell(y_raw), y = str2double(strrep(string(y_raw(:)),',','.')); end
+            valid = ~(isnan(x) | isnan(y)); x = x(valid); y = y(valid);
+            if numel(x) < 3
+                fprintf('Skipping %s %s: insufficient valid points (%d)\n', condName, cellField, numel(x));
+                continue;
+            end
+
+            % Eliminar segundo punto en LIVE solo si seguro (trabajar sobre copia)
+            x2 = x; y2 = y;
+            if strcmp(condName, 'LIVE')
+                if numel(x2) >= 4
+                    x2(2) = []; y2(2) = [];
+                else
+                    warning('LIVE: not enough points to remove second point safely para %s %s (n=%d). Skipping.', metricName, cellField, numel(x));
+                    continue;
+                end
+            end
+
+            % Color: tonos del baseColor
+            if nCells == 1
+                intensity_j = cfg.maxI;
+            else
+                intensity_j = cfg.minI + (cfg.maxI - cfg.minI) * (j-1)/(nCells-1);
+            end
+            pointColor = intensity_j * baseColor + (1 - intensity_j) * [1 1 1];
+
+            % Dibujar puntos (ocultar handle para la leyenda)
+            scatter(ax, x2, y2, cfg.markerSize, 'MarkerFaceColor', pointColor, ...
+                'MarkerEdgeColor','none', 'MarkerFaceAlpha', cfg.markerAlpha, 'Marker', markerShape, ...
+                'HandleVisibility','off');
+
+            % Ajuste lineal con try/catch
+            try
+                % Usar alphaCI para confint más adelante
+                [fitresult, gof] = fit(x2, y2, 'poly1');
+            catch ME
+                warning('Fit failed for %s %s: %s', metricName, cellField, ME.message);
+                continue;
+            end
+
+            % Extraer coeficientes (fallback polyfit)
+            if isprop(fitresult, 'p1') && isprop(fitresult, 'p2')
+                a = fitresult.p1; b = fitresult.p2;
+            else
+                p = polyfit(x2,y2,1); a = p(1); b = p(2);
+            end
+
+            % R^2
+            if isstruct(gof) && isfield(gof,'rsquare')
+                R2 = gof.rsquare;
+            else
+                y_fit_pts = feval(fitresult, x2);
+                R2 = 1 - sum((y2 - y_fit_pts).^2) / sum((y2 - mean(y2)).^2);
+            end
+
+            % confint seguro usando alphaCI (si falla, se guardan NaN)
+            try
+                ci = confint(fitresult, alphaCI); % confint(fitresult, alpha) acepta alpha (significance level)
+            catch
+                try
+                    % fallback sin alpha (versión antigua)
+                    ci = confint(fitresult);
+                catch
+                    ci = NaN(2,2);
+                end
+            end
+            ci_lower = ci(1,:);
+            ci_upper = ci(2,:);
+
+            % Formatear cadena de intervalo de confianza: ahora mostramos el porcentaje (p.ej. '95%')
+            ciPercentStr = sprintf('%g%%', CIpercent);
+
+            % Guardar resultado en allFits (mantener valores numéricos)
+            entryIdx = entryIdx + 1;
+            allFits(entryIdx).metric = metricName;
+            allFits(entryIdx).condition = condName;
+            allFits(entryIdx).cell = cellField;
+            allFits(entryIdx).a = a;
+            allFits(entryIdx).b = b;
+            allFits(entryIdx).R2 = R2;
+            allFits(entryIdx).ci_lower = ci_lower;
+            allFits(entryIdx).ci_upper = ci_upper;
+            if saveFitObjects
+                allFits(entryIdx).fitobject = fitresult;
+                allFits(entryIdx).gof = gof;
+            else
+                allFits(entryIdx).fitobject = [];
+                allFits(entryIdx).gof = [];
+            end
+
+            % Curva ajustada (ocultar handle para la leyenda)
+            xq = linspace(min(x2), max(x2), cfg.xDensePoints);
+            yq = a * xq + b;
+            plot(ax, xq, yq, '-', 'Color', pointColor, 'LineWidth', cfg.fitLineWidth, 'HandleVisibility','off');
+
+            % Fila de tabla (local) con CI como porcentaje
+            eqStr = sprintf('y = %.3g x + %.3g', a, b);
+            r2Str = sprintf('%.4f', R2);
+            tableRows(end+1,:) = {cellField, eqStr, r2Str, ciPercentStr}; %#ok<SAGROW>
+
+            % Añadir fila también a la tabla MSD combinada (Condition, Cell, Equation, R^2, CIpercent)
+            if strcmp(metricName, 'MSD')
+                msdTableRows(end+1,:) = {condName, cellField, eqStr, r2Str, ciPercentStr}; %#ok<SAGROW>
+            end
+        end
+
+        % Para no-MSD: crear uitable local (ahora con columna CI como porcentaje)
+        if ~strcmp(metricName, 'MSD')
+            tablePos = [0.70 0.08 0.26 0.84];
+            if isempty(tableRows), tableData = {'No fits available','','',''}; else tableData = tableRows; end
+            colNames = {'Cell','Equation','R^2','CI'};
+            try
+                uitable('Parent', hFig, 'Data', tableData, 'ColumnName', colNames, 'Units','normalized', ...
+                    'Position', tablePos, 'ColumnWidth', cfg.tableColWidth, 'FontSize', 10);
+            catch
+                txtLines = cell(size(tableData,1),1);
+                for r = 1:size(tableData,1)
+                    txtLines{r} = sprintf('%s | %s | R^2=%s | CI=%s', tableData{r,1}, tableData{r,2}, tableData{r,3}, tableData{r,4});
+                end
+                annotation('textbox', tablePos, 'String', txtLines, 'Interpreter','none', 'FitBoxToText','off', 'FontSize',9, 'EdgeColor','none');
+            end
+            hold(ax,'off');
+        end
+    end
+
+   % Si es MSD: crear leyenda resumida FIXED/LIVE (solo dos entradas), tabla y cerrar eje
+if strcmp(metricName, 'MSD')
+    % Cambiar el tono del fondo de la figura a un color más claro (opcional)
+    set(hFig, 'Color', [0.95 0.95 0.95]); % fondo claro pero no demasiado
+
+    % Crear handles representativos visibles para la leyenda (NaN evita dibujar puntos)
+    % IMPORTANT: NO usar 'Visible','off' ni desactivar HandleVisibility, porque MATLAB atenúa la leyenda
+    hFixedRep = plot(axMSD, NaN, NaN, '-o', ...
+        'Color', cfg.fixedBase, 'LineWidth', cfg.fitLineWidth, ...
+        'MarkerFaceColor', cfg.fixedBase, 'MarkerEdgeColor', 'none', ...
+        'DisplayName', 'FIXED', 'HandleVisibility','on', 'Visible','on');
+
+    hLiveRep  = plot(axMSD, NaN, NaN, '-s', ...
+        'Color', cfg.liveBase,  'LineWidth', cfg.fitLineWidth, ...
+        'MarkerFaceColor', cfg.liveBase,  'MarkerEdgeColor', 'none', ...
+        'DisplayName', 'LIVE',  'HandleVisibility','on', 'Visible','on');
+
+    % Asegurar espacio a la derecha para que 'eastoutside' sea visible
+    try
+        pos = get(axMSD, 'Position');
+        set(axMSD, 'Position', [pos(1) pos(2) pos(3)*0.75 pos(4)]);
+    catch
+        % ignorar si falla
+    end
+
+    % Crear la leyenda explícitamente en axMSD
+    lg = legend(axMSD, [hFixedRep, hLiveRep], {'FIXED','LIVE'}, ...
+        'Location', 'eastoutside', 'Interpreter','none');
+
+    % Estilizar la leyenda: texto oscuro, fondo sólido o transparente según prefieras
+    try
+        lg.FontSize = cfg.legendFontSize;
+        lg.Box = 'off';
+        % Forzar texto negro (oscuro)
+        lg.TextColor = [0 0 0];
+        % Fondo: 'none' para transparente, o [1 1 1] para blanco sólido
+        lg.Color = [1 1 1];      % usa [1 1 1] para fondo blanco (mejor contraste sobre gris claro)
+        lg.EdgeColor = [0.8 0.8 0.8]; % borde suave para separar la caja
+        % Evitar que la leyenda se actualice automáticamente
+        try, lg.AutoUpdate = 'off'; catch, end
+    catch
+        % Fallback para versiones antiguas de MATLAB
+        th = findobj(lg, 'Type', 'Text');
+        if ~isempty(th), set(th, 'Color', [0 0 0]); end
+        try set(lg, 'Box', 'off'); catch, end
+    end
+
+    % Si no quieres que los dummy-handles aparezcan en el eje (aunque son NaN),
+    % puedes moverlos fuera del eje tras crear la leyenda:
+    try
+        set(hFixedRep, 'XData', NaN, 'YData', NaN);
+        set(hLiveRep,  'XData', NaN, 'YData', NaN);
+    catch
+    end
+
+    hold(axMSD,'off');
+end
+
+end
+
+% ---------------- Exportar resultados a CSV (opcional) y devolver tabla ----------------
+if entryIdx > 0
+    T = struct2table(allFits);
+    if doExport
+        if ~isempty(csvFile)
+            try
+                writetable(T, csvFile);
+                fprintf('CSV guardado en: %s\n', csvFile);
+            catch ME
+                warning('No se pudo escribir CSV en %s: %s', csvFile, ME.message);
+            end
+        else
+            [fname, fpath] = uiputfile('*.csv', 'Guardar resultados de ajuste como CSV');
+            if ~isequal(fname,0) && ~isequal(fpath,0)
+                fullFileName = fullfile(fpath, fname);
+                try
+                    writetable(T, fullFileName);
+                    fprintf('Resultados exportados correctamente a: %s\n', fullFileName);
+                catch ME
+                    warning('No se pudo escribir el archivo CSV: %s', ME.message);
+                end
+            else
+                fprintf('Guardado cancelado por el usuario. No se creó ningún archivo CSV.\n');
+            end
+        end
+    end
+else
+    T = table();
+    warning('No se obtuvieron ajustes; T vacío.');
+end
+
+end % end main function
+
+%% ---------------- Local helper functions ----------------
+
+function colMap = selectColumnsInteractive(data, metrics)
+colMap = struct();
+for mi = 1:numel(metrics)
+    metricName = metrics{mi};
+    if ~isfield(data, metricName), continue; end
+    conditions = fieldnames(data.(metricName));
+    for ci = 1:numel(conditions)
+        condName = conditions{ci};
+        valores = data.(metricName).(condName);
+        if ~isfield(valores,'valores'), continue; end
+        divided = valores.valores;
+        cellNames = fieldnames(divided);
+        if isempty(cellNames), continue; end
+
+        vars = {};
+        for k = 1:numel(cellNames)
+            ct = divided.(cellNames{k});
+            if istable(ct) && ~isempty(ct.Properties.VariableNames)
+                vars = ct.Properties.VariableNames;
+                break;
+            end
+        end
+        if isempty(vars)
+            ct = divided.(cellNames{1});
+            if istable(ct)
+                ncol = width(ct);
+                vars = arrayfun(@(x) sprintf('col_%d', x), 1:ncol, 'UniformOutput', false);
+            else
+                continue;
+            end
+        end
+
+        fprintf('\n%s  -  %s\n', metricName, condName);
+        for v = 1:numel(vars), fprintf('  %2d: %s\n', v, vars{v}); end
+
+        [selX, okX] = listdlg('PromptString', sprintf('Selecciona la columna X para %s - %s', metricName, condName), ...
+                              'SelectionMode','single','ListString',vars,'ListSize',[300 300]);
+        if ~okX, selX = 1; fprintf('Selección cancelada: X = columna %d por defecto.\n', selX); end
+
+        [selY, okY] = listdlg('PromptString', sprintf('Selecciona la columna Y para %s - %s', metricName, condName), ...
+                              'SelectionMode','single','ListString',vars,'ListSize',[300 300]);
+        if ~okY, selY = min(2,numel(vars)); fprintf('Selección cancelada: Y = columna %d por defecto.\n', selY); end
+
+        if ~isfield(colMap, metricName), colMap.(metricName) = struct(); end
+        colMap.(metricName).(condName).xcol = selX;
+        colMap.(metricName).(condName).ycol = selY;
+
+        fprintf('-> %s - %s: X = [%d] %s ; Y = [%d] %s\n', metricName, condName, selX, vars{selX}, selY, vars{selY});
+    end
+end
+fprintf('\nSelección completada. Usar colMap para extraer columnas.\n');
+end
+
+function out = toDouble(raw)
+if isnumeric(raw), out = double(raw(:)); return; end
+if iscell(raw)
+    if all(cellfun(@(z) isnumeric(z) && isscalar(z), raw))
+        try out = cell2mat(raw(:)); return; catch, end
+    end
+    out = str2double(string(raw(:))); return;
+end
+if isstring(raw) || ischar(raw), out = str2double(string(raw(:))); return; end
+try out = double(raw(:)); catch out = NaN(numel(raw),1); end
+end
+
+function plot_metric_lines(data, metricName, cfg, colMap)
+if ~isfield(data, metricName), return; end
+conditions = fieldnames(data.(metricName));
+figure('Name', metricName); hold on;
+for k = 1:numel(conditions)
+    cond = conditions{k};
+    if ~isfield(data.(metricName).(cond),'valores'), continue; end
+    divided = data.(metricName).(cond).valores;
+    cellNames = fieldnames(divided); nCells = numel(cellNames);
+    if nCells == 0, continue; end
+    legendName = sprintf('%s (n=%d)', cond, nCells);
+    if contains(cond,'LIVE','IgnoreCase',true), baseColor = cfg.liveBase; else baseColor = cfg.fixedBase; end
+    firstPlotted = false;
+    for j = 1:nCells
+        ct = divided.(cellNames{j});
+        if ~istable(ct) || width(ct) < 2, continue; end
+        if isfield(colMap, metricName) && isfield(colMap.(metricName), cond)
+            sel = colMap.(metricName).(cond);
+            if sel.xcol < 1 || sel.xcol > width(ct) || sel.ycol < 1 || sel.ycol > width(ct)
+                continue;
+            end
+            x = toDouble(ct{:, sel.xcol}); y = toDouble(ct{:, sel.ycol});
+        else
+            x = toDouble(ct{:,1}); y = toDouble(ct{:,2});
+        end
+        if all(isnan(x)) && iscell(ct{:,1}), x = str2double(strrep(string(ct{:,1}),',','.')); end
+        if all(isnan(y)) && iscell(ct{:,2}), y = str2double(strrep(string(ct{:,2}),',','.')); end
+        valid = ~(isnan(x)|isnan(y)); x = x(valid); y = y(valid);
+        if isempty(x) || isempty(y) || numel(x)~=numel(y), continue; end
+        if nCells == 1, intensity = cfg.maxI; else intensity = cfg.minI + (cfg.maxI - cfg.minI) * (j-1)/(nCells-1); end
+        color = intensity * baseColor + (1 - intensity) * [1 1 1];
+        if ~firstPlotted
+            plot(x,y,'-o','Color',color,'LineWidth',cfg.lineWidth,'MarkerSize',cfg.markerSizeLine, ...
+                'MarkerFaceColor',color,'MarkerEdgeColor','none','DisplayName',legendName);
+            firstPlotted = true;
+        else
+            plot(x,y,'-o','Color',color,'LineWidth',cfg.lineWidth,'MarkerSize',cfg.markerSizeLine, ...
+                'MarkerFaceColor',color,'MarkerEdgeColor','none','HandleVisibility','off');
+        end
+    end
+end
+title(metricName); xlabel('//tau'); ylabel('Values'); legend('show','Location','best'); grid on; hold off;
+end
+
+function plot_dual_scale(data, metricName, cfg, colMap)
+if ~isfield(data, metricName), return; end
+figName = sprintf('%s - Dual Scale', metricName);
+figure('Name', figName); clf;
+yyaxis left; hold on;
+leftFirst = true; hL = [];
+if isfield(data.(metricName),'FIXED') && isfield(data.(metricName).FIXED,'valores')
+    divided = data.(metricName).FIXED.valores; cellNames = fieldnames(divided); nCells = numel(cellNames);
+    if nCells>0
+        legendLeftName = sprintf('FIXED (n=%d)', nCells);
+        for j = 1:nCells
+            ct = divided.(cellNames{j});
+            if ~istable(ct) || width(ct)<2, continue; end
+            if isfield(colMap, metricName) && isfield(colMap.(metricName),'FIXED')
+                sel = colMap.(metricName).FIXED;
+                if sel.xcol < 1 || sel.xcol > width(ct) || sel.ycol < 1 || sel.ycol > width(ct)
+                    continue;
+                end
+                x = toDouble(ct{:, sel.xcol}); y = toDouble(ct{:, sel.ycol});
+            else
+                x = toDouble(ct{:,1}); y = toDouble(ct{:,2});
+            end
+            if all(isnan(x)) && iscell(ct{:,1}), x = str2double(strrep(string(ct{:,1}),',','.')); end
+            if all(isnan(y)) && iscell(ct{:,2}), y = str2double(strrep(string(ct{:,2}),',','.')); end
+            valid = ~(isnan(x)|isnan(y)); x = x(valid); y = y(valid);
+            if isempty(x)||isempty(y)||numel(x)~=numel(y), continue; end
+            if nCells==1, intensity = cfg.maxI; else intensity = cfg.minI + (cfg.maxI-cfg.minI)*(j-1)/(nCells-1); end
+            color = intensity*cfg.fixedBase + (1-intensity)*[1 1 1];
+            if leftFirst
+                hL = plot(x,y,'-o','Color',color,'LineWidth',cfg.lineWidth,'MarkerSize',cfg.markerSizeLine, ...
+                    'MarkerFaceColor',color,'MarkerEdgeColor','none','DisplayName',legendLeftName);
+                leftFirst = false;
+            else
+                plot(x,y,'-o','Color',color,'LineWidth',cfg.lineWidth,'MarkerSize',cfg.markerSizeLine, ...
+                    'MarkerFaceColor',color,'MarkerEdgeColor','none','HandleVisibility','off');
+            end
+        end
+    end
+end
+ylabel('FIXED');
+
+yyaxis right; hold on;
+rightFirst = true; hR = [];
+if isfield(data.(metricName),'LIVE') && isfield(data.(metricName).LIVE,'valores')
+    divided = data.(metricName).LIVE.valores; cellNames = fieldnames(divided); nCells = numel(cellNames);
+    if nCells>0
+        legendRightName = sprintf('LIVE (n=%d)', nCells);
+        for j = 1:nCells
+            ct = divided.(cellNames{j});
+            if ~istable(ct) || width(ct)<2, continue; end
+            if isfield(colMap, metricName) && isfield(colMap.(metricName),'LIVE')
+                sel = colMap.(metricName).LIVE;
+                if sel.xcol < 1 || sel.xcol > width(ct) || sel.ycol < 1 || sel.ycol > width(ct)
+                    continue;
+                end
+                x = toDouble(ct{:, sel.xcol}); y = toDouble(ct{:, sel.ycol});
+            else
+                x = toDouble(ct{:,1}); y = toDouble(ct{:,2});
+            end
+            if all(isnan(x)) && iscell(ct{:,1}), x = str2double(strrep(string(ct{:,1}),',','.')); end
+            if all(isnan(y)) && iscell(ct{:,2}), y = str2double(strrep(string(ct{:,2}),',','.')); end
+            valid = ~(isnan(x)|isnan(y)); x = x(valid); y = y(valid);
+            if isempty(x)||isempty(y)||numel(x)~=numel(y), continue; end
+            if nCells==1, intensity = cfg.maxI; else intensity = cfg.minI + (cfg.maxI-cfg.minI)*(j-1)/(nCells-1); end
+            color = intensity*cfg.liveBase + (1-intensity)*[1 1 1];
+            if rightFirst
+                hR = plot(x,y,'-o','Color',color,'LineWidth',cfg.lineWidth,'MarkerSize',cfg.markerSizeLine, ...
+                    'MarkerFaceColor',color,'MarkerEdgeColor','none','DisplayName',legendRightName);
+                rightFirst = false;
+            else
+                plot(x,y,'-o','Color',color,'LineWidth',cfg.lineWidth,'MarkerSize',cfg.markerSizeLine, ...
+                    'MarkerFaceColor',color,'MarkerEdgeColor','none','HandleVisibility','off');
+            end
+        end
+    end
+end
+ylabel('LIVE'); xlabel('n');
+title(sprintf('%s - FIXED (left) vs LIVE (right)', metricName)); grid on;
+
+legHandles = [];
+legNames = {};
+if exist('hL','var') && ~isempty(hL), legHandles(end+1) = hL; legNames{end+1} = get(hL,'DisplayName'); end
+if exist('hR','var') && ~isempty(hR), legHandles(end+1) = hR; legNames{end+1} = get(hR,'DisplayName'); end
+if ~isempty(legHandles)
+    ax = gca; pos = ax.Position; ax.Position = [pos(1) pos(2) pos(3)*0.72 pos(4)];
+    hLeg = legend(legHandles, legNames, 'Location','eastoutside'); hLeg.FontSize = cfg.legendFontSize; hLeg.Box = 'off';
+end
+hold off;
+end

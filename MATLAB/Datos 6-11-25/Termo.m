@@ -375,12 +375,12 @@ end % end dummy for
 %% ============================== Flujo temporal =============================
 for f=1:1
 N_frames = numel(data.Anisotropy.Living.cell1{:}.Frame); % Total de frames
-WinSize  = 12;  % Frames por ventana, Buscar automatizar
+WinSize  = 50;  % Frames por ventana, Buscar automatizar
 N_step   = 2;  % Frames de avance por iteración. Buscar automatizar. 
 N_Window = floor((N_frames - WinSize) / N_step) + 1; % Total de ventanas
 edges_cond_w = struct();
 xmid_cond_w  = struct();
-nBins_w=3; %Buscar Automatizar. 
+nBins_w=8; %Buscar Automatizar. 
 for k = 1:numel(subVars)
     x_lo_k                   = quantile(all_means_k{k}, 0.05);
     x_hi_k                   = quantile(all_means_k{k}, 0.95);

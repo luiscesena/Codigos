@@ -231,13 +231,14 @@ for (u = 0; u < lengthOf(uniqueCells); u++) {
                 outName = "cell" + cellNum + "_frame" + fileFrames[idxA] + "_vs_" + fileFrames[idxB] + ".tif";
                 outPath = outDir + outName;
 
-                run("Duplicate...", "title=DiffSave");
-                selectWindow("DiffSave");
-                saveAs("Tiff", outPath);
-                close();
-
-                openTitles = Array.concat(openTitles, diffTitle);
-                diskPaths = Array.concat(diskPaths, outPath);
+                if (keepDiffs == 1) {
+    				run("Duplicate...", "title=DiffSave");
+    				selectWindow("DiffSave");
+    				saveAs("Tiff", outPath);
+    				close();
+    				diskPaths = Array.concat(diskPaths, outPath);
+				}
+				openTitles = Array.concat(openTitles, diffTitle);
 
                 if (f % 25 == 0) run("Collect Garbage");
             }

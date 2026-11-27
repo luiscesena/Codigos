@@ -117,7 +117,7 @@ for (i = 0; i < list.length; i++) {
         // ---------- SINGLE CELLS ----------
         // Formato: single_cells_cell1_0001
         tokens = split(base, "_");  // ["single","cells","cell1","0001"] SINGLE SERIA TOKEN[0]
-        group = tokens[3];          // cell1, cell2...
+        group = tokens[6];          // cell1, cell2...
     } else {
     	if (isBackground(base)) {
     		// Formato: spheroids_<TextoExtra>_sph1_<BG>_abajo_0001

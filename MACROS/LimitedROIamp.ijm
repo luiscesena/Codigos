@@ -89,6 +89,7 @@ close(); // Cerramos la máscara negra
 selectImage(originalID);
 roiManager("Select", newArray(0, 1, 2)); // Mostramos Original, Límite y Resultado
 roiManager("Show All");
+close("*"); // Cerramos la máscara negra
 
 print("--- PROCESO TERMINADO ---");
 print("Se guardó: " + nombreFinal);

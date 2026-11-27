@@ -1,6 +1,6 @@
 function Termodinamica(data)
     K_b=1.380649e-23; %Constante de boltzman 
-    dt=5; %segs
+    dt=0.07; %segs
     topFields = fieldnames(data);   %{'Anisotropy','MSD'}
     %In here we just take anisotropy since MSD is function of anisotropy.
     %and therefore have the same conditions.

@@ -4,7 +4,7 @@ function histogramas(data)
 
 topFields = fieldnames(data);
 colors    = [0 0 1; 1 0 0; 0 1 0];
-nPoints   = 510;
+nPoints   = 1000;
 
 % Obtener subVars una sola vez
 [~, ~, subVars, ~, ~] = termo_readConditions(data, topFields{1});

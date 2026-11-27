@@ -1,6 +1,6 @@
 function AnalisisTermodinamico(data)
     K_b=1.380649e-23; %Constante de boltzman 
-    dt=5; %segs
+    dt=0.07; %segs
     topFields = fieldnames(data);   %{'Anisotropy','MSD'}
 
     for f=1:1 %dummy for

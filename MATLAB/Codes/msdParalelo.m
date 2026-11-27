@@ -2,8 +2,14 @@
 clear; clc;
 
 %% 1) Rutas
-fiji_exe = 'C:\Users\luis-\Desktop\Fiji\fiji-windows-x64.exe';
+fiji_exe = 'C:\Users\Luis\Desktop\Fiji\fiji-windows-x64.exe';
+fiji_bat = fullfile(fileparts(fiji_exe), 'fiji.bat');
+
+if ~isfile(fiji_bat)
+    error('No existe el script: %s', fiji_bat);
+end
 macro    = 'C:\Users\Luis\Documents\Codigos\MACROS\Parallel_msd.ijm';
+
 
 %% 2) Seleccionar carpeta raíz
 rootDir = uigetdir('', 'Selecciona la carpeta raíz con Cell 1, Cell 2, ...');
@@ -19,9 +25,10 @@ end
 %% 3) Configuración
 processAllCells = false;
 manualCellNames = {'Cell 1'};
-jMax = 600;
-numBatches = 100;
-numWorkers = 8;
+jMin = 336;      % primer j a procesar
+jMax = 360;
+numBatches = 24;
+numWorkers = 4;
 keepDiffs = 0;
 
 %% 4) Verificaciones
@@ -30,6 +37,12 @@ if ~isfile(fiji_exe)
 end
 if ~isfile(macro)
     error('No se encontró la macro en: %s', macro);
+end
+if jMin < 1
+    error('jMin debe ser >= 1');
+end
+if jMax < jMin
+    error('jMax debe ser >= jMin');
 end
 if jMax < 1
     error('jMax debe ser >= 1');
@@ -73,13 +86,14 @@ else
 end
 
 %% 7) Dividir j en batches consecutivos (Opción 2)
-chunkSize = floor(jMax / numBatches);
-remainder = mod(jMax, numBatches);
+nJ        = jMax - jMin + 1;
+chunkSize = floor(nJ / numBatches);
+remainder = mod(nJ, numBatches);
 
 jStarts = zeros(1, numBatches);
 jEnds   = zeros(1, numBatches);
 
-curr = 1;
+curr = jMin;                      % antes era 1
 for b = 1:numBatches
     sizeB = chunkSize;
     if b <= remainder
@@ -139,21 +153,65 @@ elseif pool.NumWorkers ~= numWorkers
 end
 
 %% 10) Ejecutar Fiji en paralelo
-status_all = zeros(nTasks,1);
-output_all = strings(nTasks,1);
+%% 10) Ejecutar Fiji en paralelo y comprobar resultados
+status_all = zeros(nTasks, 1);
+output_all = strings(nTasks, 1);
+
+% Carpeta independiente para los logs de esta ejecución
+logDir = tempname(rootDir);
+mkdir(logDir);
+fprintf('\nLogs de esta ejecución: %s\n', logDir);
 
 parfor t = 1:nTasks
     cellDir = char(taskCellDir{t});
     jStart  = taskJStart(t);
     jEnd    = taskJEnd(t);
 
-    arg = sprintf('%s|%d|%d|%d', cellDir, jStart, jEnd, keepDiffs);
-    cmd = sprintf('"%s" --headless -macro "%s" "%s"', ...
-    fiji_exe, macro, arg);
+    logFile = fullfile(logDir, sprintf('task_%03d.log', t));
 
-    [status, cmdout] = system(cmd);
+    arg = sprintf('%s|%d|%d|%d', ...
+        cellDir, jStart, jEnd, keepDiffs);
+
+   cmd = sprintf( ...
+    ['call "%s" --allow-multiple --headless ' ...
+     '-macro "%s" "%s" > "%s" 2>&1'], ...
+    fiji_bat, macro, arg, logFile);
+
+    [status, shellOutput] = system(cmd);
+
+    % Leer el log específico de esta tarea
+    logText = "";
+    if isfile(logFile)
+        logText = string(fileread(logFile));
+    end
+
+    % Buscar los promedios esperados en sus carpetas originales
+    missing = [];
+    for j = jStart:jEnd
+        pattern = fullfile(cellDir, sprintf('j%d', j), ...
+            sprintf('*_DiffSquared_Average_j%04d.tif', j));
+
+        files = dir(pattern);
+        files = files(~[files.isdir]);
+
+        if isempty(files) || ~any([files.bytes] > 0)
+            missing(end+1) = j;
+        end
+    end
+
+    % Comprobar los resultados independientemente del log
+    if ~isempty(missing)
+        status = -1;
+    elseif status ~= 0
+        % Hay archivos, pero el proceso devolvió un error:
+        % conservar el código para no ocultarlo.
+        logText = logText + newline + ...
+            "AVISO: los promedios existen, pero Fiji devolvio un codigo no cero.";
+    end
+
     status_all(t) = status;
-    output_all(t) = string(cmdout);
+    output_all(t) = string(shellOutput) + newline + logText + ...
+        newline + "j sin promedio: " + string(mat2str(missing));
 end
 
 %% 11) Reporte
@@ -186,7 +244,7 @@ for c = 1:numel(cellFolders)
 
     copiedCount = 0;
 
-    for j = 1:jMax
+    for j = jMin:jMax
         jDir = fullfile(cellDir, sprintf('j%d', j));
         if ~isfolder(jDir)
             continue;
@@ -230,13 +288,15 @@ for c = 1:numel(cellFolders)
         end
     end
 
-    foundJ = unique(sort(foundJ));
-    expectedJ = 1:jMax;
+    foundJ = unique(foundJ);
+    foundJ = foundJ(foundJ >= jMin & foundJ <= jMax);   % ignora j de ejecuciones previas
+    expectedJ = jMin:jMax;
     missingJ = setdiff(expectedJ, foundJ);
-
-    fprintf('%s --> %d/%d j encontrados\n', cellFolder, numel(foundJ), jMax);
+    
+    fprintf('%s --> %d/%d j encontrados (j=%d:%d)\n', ...
+        cellFolder, numel(foundJ), numel(expectedJ), jMin, jMax);
     if isempty(missingJ)
-        fprintf('  --> Todos los j de 1 a %d presentes.\n', jMax);
+        fprintf('  --> Todos los j de %d a %d presentes.\n', jMin, jMax);
     else
         fprintf('  --> Faltan %d j. Primeros 10 faltantes: ', numel(missingJ));
         disp(missingJ(1:min(10, end)));

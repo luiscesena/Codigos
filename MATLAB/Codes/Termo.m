@@ -6,7 +6,7 @@ function Termo (data)
 % EN LUGAR DE TENER UN SOLO EJE PARA TODAS LAS CONDICIONES. 
 
 K_b = 1.380649e-23; % Constante de Boltzman
-dt  = 0.194;        % segs
+dt  = 0.070;        % segs
 Overlap=30; %Amount of overlapping in temporal analysis. It is considered as a percentage. 
 
 %% ===== BLOQUE 1: Potencial efectivo U(x) para Anisotropy y MSD =====
@@ -49,7 +49,7 @@ plot_EPR_bar(EPR_cond, subVars);
 [a_cell_w, D_cell_w, P_w, J_cell_w, edges_cond_w, xmid_cond_w, ...
  N_Window, N_step, WinSize] = ...
     termo_temporalWindows(data, celulas, cellFields, subVars, ...
-                          all_means_k, dt);
+                          all_means_k, dt,Overlap);
 
 [J_mean_cond, J_std_cond, J_sem_cond] = ...
     termo_meanTemporalFlux(J_cell_w, cellFields, subVars, ...

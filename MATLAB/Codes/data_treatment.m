@@ -8,15 +8,18 @@ thr           = 3;
 variables = ["Frame","Area","Mean","StdDev","Min","Max","Median","Skew","Kurt"];
 
 % Ensamblar tablas de condiciones importadas desde Fiji
-Anisotropy = table(Anisotropy_Living, Anisotropy_Fixed, Anisotropy_FCCP);
-MSD        = table(MSD_Living,        MSD_Fixed,        MSD_FCCP);
+Anisotropy = table(Anisotropy_Fixed, Anisotropy_Living);%, Anisotropy_FCCP);
+MSD        = table(MSD_Fixed,MSD_Living);%,MSD_FCCP);
+
+% Anisotropy = table(Anisotropy_Fixed, Anisotropy_Living, Anisotropy_FCCP);
+% MSD        = table(MSD_Fixed, MSD_Living, MSD_FCCP);
 
 conditions_Anisotropy = Anisotropy.Properties.VariableNames;
 conditions_MSD        = MSD.Properties.VariableNames;
 
 data = struct;
 
-%% ===== Anisotropy =====
+%% ===== Anisotropy ===
 AnisotropyStruct = struct();
 prefix_A = "Anisotropy_";
 

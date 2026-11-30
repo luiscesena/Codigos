@@ -6,8 +6,8 @@ function Termo (data)
 % EN LUGAR DE TENER UN SOLO EJE PARA TODAS LAS CONDICIONES. 
 
 K_b = 1.380649e-23; % Constante de Boltzman
-dt  = 0.070;        % segs
-Overlap=30; %Amount of overlapping in temporal analysis. It is considered as a percentage. 
+dt  = 0.094;        % segs
+Overlap=10; %Amount of overlapping in temporal analysis. It is considered as a percentage. 
 
 %% ===== BLOQUE 1: Potencial efectivo U(x) para Anisotropy y MSD =====
 topFields = fieldnames(data); % {'Anisotropy','MSD'}

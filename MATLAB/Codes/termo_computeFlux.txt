@@ -14,7 +14,7 @@ for k = 1:numel(subVars)
         anisotropy = celulas{1,k}.(cellFields{k}{i}){:}.Mean;
 
         [f_k, ~] = ksdensity(anisotropy, xmid_k);
-        P{k,i}   = max(f_k, 1e-8);
+        P{k,i}   = f_k;   % SIN suelo en la version original
 
         DP          = D_cell{k,i} .* P{k,i};
         J_cell{k,i} = a_cell{k,i} .* P{k,i} - gradient(DP, xmid_k);

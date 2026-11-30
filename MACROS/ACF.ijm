@@ -2,6 +2,10 @@
 inputDir = getDirectory("Selecciona la carpeta con las imágenes (.tif)");
 if (inputDir == "") exit("No se seleccionó carpeta.");
 
+// Carpeta única para todos los promedios
+averagesDir = inputDir + "Averages" + File.separator;
+File.makeDirectory(averagesDir);
+
 // Solicitar salto máximo
 n = getNumber("Introduce el valor máximo de salto (n):",0);
 
@@ -98,12 +102,12 @@ for (u = 0; u < lengthOf(uniqueCells); u++) {
 
     print("=== Procesando célula " + key + " con " + lengthOf(indices) + " frames ===");
 
-    // === Calcular diferencias al cuadrado y promedio por salto j ===
+    // === Calcular productos y promedio por salto j ===
     for (j = 1; j <= n; j++) {
         outDir = inputDir + "j" + j + File.separator;
         File.makeDirectory(outDir);
 
-        // Lista para acumular multiplicacion
+        // Lista para acumular multiplicaciones
         multList = newArray();
 
         for (f = 0; f < lengthOf(indices)-j; f++) {
@@ -125,7 +129,7 @@ for (u = 0; u < lengthOf(uniqueCells); u++) {
             close("A"); close("B"); close("Mult"); close(outName);
         }
 
-      // === Promedio de todos los productos usando Z Projection ===
+        // === Promedio de todos los productos usando Z Projection ===
         if (lengthOf(multList) > 0) {
             // Abrir todos los productos y renombrar
             for (d = 0; d < lengthOf(multList); d++) {
@@ -145,7 +149,7 @@ for (u = 0; u < lengthOf(uniqueCells); u++) {
             selectWindow("TempStack");
             run("Z Project...", "projection=[Average Intensity]");
 
-            avgOutName = outDir + key + "_Mult_Average_j" + j + ".tif";
+            avgOutName = averagesDir + key + "_Mult_Average_j" + j + ".tif";
             saveAs("Tiff", avgOutName);
             close(); // cerrar promedio
 
@@ -161,3 +165,4 @@ for (u = 0; u < lengthOf(uniqueCells); u++) {
 }
 
 print("=== Macro completado correctamente ===");
+print("Todos los promedios se han guardado en: " + averagesDir);

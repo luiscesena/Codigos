@@ -1,9 +1,8 @@
 clc
 
-cleanOutliers = false;
-win           = 9;
-thr           = 3;
-
+cleanA = true;   cleanM = false;       % MSD sin Hampel
+win = 15; % ventana para calcular la mediana movil
+thr = 5; %numero de desviasiones de la mediana
 % Variables que exporta Fiji — modificar si cambia el pipeline
 variables = ["Frame","Area","Mean","StdDev","Min","Max","Median","Skew","Kurt"];
 
@@ -36,7 +35,9 @@ for i = 1:numel(conditions_Anisotropy)
     condName = regexprep(condName, '[^a-zA-Z0-9_]', '_');
 
     % Split de tabla por célula — reutiliza splitTableByCells
-    subTables = splitTableByCells(T, variables, cleanOutliers, win, thr);
+    [subTables, rep] = splitTableByCells(T, variables, cleanA, win, thr);
+    fprintf('%s: %.2f %% outliers (max %.2f %%), %d celulas\n', ...
+            condName, mean(rep(:,2)), max(rep(:,2)), size(rep,1));
 
     numCelulas = cellstr("cell" + string(1:numel(subTables)));
     Tcells     = cell2table(subTables, 'VariableNames', numCelulas);
@@ -64,7 +65,7 @@ for i = 1:numel(conditions_MSD)
     condName = regexprep(condName, '[^a-zA-Z0-9_]', '_');
 
     % Split de tabla por célula — reutiliza splitTableByCells
-    subTables = splitTableByCells(T, variables, cleanOutliers, win, thr);
+    [subTables, ~] = splitTableByCells(T, variables, cleanM, win, thr);
 
     numCelulas = cellstr("cell" + string(1:numel(subTables)));
     Tcells     = cell2table(subTables, 'VariableNames', numCelulas);
